@@ -78,8 +78,9 @@ PYTHONPATH=src python3 -m ygocombo check --deck decks/invoked_sample.ydk \
 The answer is **POSSIBLE** (with the line as proof), **NOT POSSIBLE** (every
 line the search explores was tried) or **UNKNOWN** (the search hit its limit
 first). NOT POSSIBLE is within the search's rules: the first legal zone and
-battle position are used, cards are set only with `--include-sets`, and the
-opponent never responds. When it fails, it shows the best board it got and
+battle position are used, cards are set only with `--include-sets`, quick
+effects you can use at any time are chained to your own plays only with
+`--explore-chains` (much slower), and the opponent never responds. When it fails, it shows the best board it got and
 which wanted cards were missing.
 
 Or test a combo you wrote. Put the steps in a text file, one per line, worded

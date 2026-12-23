@@ -16,6 +16,8 @@ How it works, in plain words:
 
 Known shortcuts (see docs/BUILD_PLAN.md for the plan to remove them):
 
+* Quick effects you can use at any time are not chained to your own plays
+  (see _skip_free_chains). Limits.explore_chains turns that back on.
 * Zone and battle position choices take the first legal option.
 * Setting cards, changing positions and the Battle Phase are not explored
   unless asked for.
@@ -40,6 +42,7 @@ PENDING_BRANCH_MAX = 100_000
 RESPONSES_PER_LINE_MAX = 2_000  # engine answers in one line, including forced ones
 SIMPLIFY_REPLAYS_MAX = 150  # replays spent cleaning up the kept lines of one search
 _PASS_LABEL = "Do not chain"  # must match decisions._select_chain
+_CHAINING_PLAYER_OFFSET = 14  # MSG_CHAINING: u32 code, 10 byte location, u8 player
 _MOVE_ACTIONS = {"activate", "summon", "spsummon", "sset", "mset", "reposition", "yes"}
 _MOVE_PROMPTS = ("idle", "chain", "effect_yes_no")
 
@@ -54,6 +57,7 @@ class Limits:
     max_depth: int = 40  # choices in one line
     max_seconds: float = 60.0
     include_sets: bool = False  # also try setting monsters / spells / traps
+    explore_chains: bool = False  # also chain any-time quick effects to your own plays
 
     def __post_init__(self) -> None:
         if not 1 <= self.max_nodes <= NODE_LIMIT_MAX:
@@ -178,6 +182,8 @@ class ComboSearch:
         # Line.steps then only lists the moves made after the prefix.
         self.prefix = tuple(prefix)
         self.simplify_lines = simplify  # drop moves that do not help (see simplify)
+        self._free_effects: set = set()  # quick effects the engine showed are usable any time
+        self._opponent_in_chain = False  # the open chain has an opponent's card in it
 
     # ---- public
 
@@ -225,6 +231,7 @@ class ComboSearch:
         steps = list(branch.steps)
         depth = branch.depth
         turns_seen = 0
+        self._opponent_in_chain = False
         duel = new_duel(self.env, self.scenario)
         try:
             for response in responses:
@@ -305,10 +312,34 @@ class ComboSearch:
         finally:
             duel.close()
 
-    @staticmethod
-    def _advance(duel: Duel) -> int:
+    def _advance(self, duel: Duel) -> int:
         """Run the engine; return how many new turns started."""
-        return sum(1 for message in duel.advance() if message.type == C.MSG_NEW_TURN)
+        turns = 0
+        for message in duel.advance():
+            if message.type == C.MSG_NEW_TURN:
+                turns += 1
+            elif message.type == C.MSG_CHAINING and message.data[_CHAINING_PLAYER_OFFSET] != 0:
+                self._opponent_in_chain = True
+            elif message.type == C.MSG_CHAIN_END:
+                self._opponent_in_chain = False
+        return turns
+
+    def _skip_free_chains(self, decision: Decision, choices: list[Choice]) -> list[Choice]:
+        """Leave out quick effects that could just as well be used at another time.
+
+        The engine tells us which those are: in a prompt with special_count 0,
+        every option is usable at any time. We remember them and also skip them
+        while your own chain is open. Triggers, and cards that only work in
+        response to something, are always kept. So is everything when the
+        opponent is in the chain, because then the timing matters.
+        """
+        if self.limits.explore_chains or self._opponent_in_chain or not any(
+            c.action == "pass" for c in choices
+        ):
+            return choices
+        if decision.special_count == 0:
+            self._free_effects.update(c.effect for c in choices if c.effect)
+        return [c for c in choices if c.effect not in self._free_effects]
 
     def _options(self, decision: Decision) -> list[Choice]:
         choices = decision.choices
@@ -332,6 +363,7 @@ class ComboSearch:
             # Try "Do not chain" first. Otherwise the first line found chains
             # every card it can, even when that does nothing useful.
             uncancelled.sort(key=lambda c: c.action != "pass")
+            uncancelled = self._skip_free_chains(decision, uncancelled)
         return _drop_identical(uncancelled or choices)
 
     def _record(self, duel: Duel, steps: list[str], responses: list[bytes], board_key: tuple,

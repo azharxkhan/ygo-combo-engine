@@ -8,7 +8,9 @@ Two questions, both answered by the engine:
    not found - the search tried every line it explores and none worked.
                "Every line it explores" has limits: zone and position
                choices take the first legal option, cards are only set
-               with include_sets, and the opponent never responds.
+               with include_sets, any-time quick effects are only chained
+               to your own plays with explore_chains, and the opponent
+               never responds.
    unknown   - the search hit its node or time limit first.
 
 2. Does this written line work?  (check_line)

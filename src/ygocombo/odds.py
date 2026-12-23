@@ -136,6 +136,7 @@ def run_odds(
                 max_depth=limits.max_depth,
                 max_seconds=max(0.1, min(limits.max_seconds, left)),
                 include_sets=limits.include_sets,
+                explore_chains=limits.explore_chains,
             )
             search = ComboSearch(
                 env, Scenario(deck, hand, seed=shuffle_seed),

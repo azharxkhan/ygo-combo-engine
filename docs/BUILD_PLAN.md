@@ -1,6 +1,6 @@
 # Build plan
 
-Last updated: 2026-11-10
+Last updated: 2026-12-23
 
 ## Goal
 
@@ -52,15 +52,19 @@ Words used below:
 - [x] Milestone 2: depth-first search over turn 1 with node, depth and time
       caps. Finds Aleister -> Invocation -> Invoked Mechaba -> recycle
       Invocation on the sample deck.
+- [x] First versions of Milestone 7 (`interrupt`: the opponent uses one card,
+      once) and Milestone 8 (`odds`).
+- [x] Deck importer, combo board page, `check` command, and clean-up of
+      pointless moves in found lines.
 - [x] Strict input checks: deck files, card names and codes, search limits,
       script names requested by the engine (no path tricks).
 
 ## Known problems, most important first
 
-1. **Wasted moves.** The search chains quick effects (Book of Moon, Twin
-   Twisters) to its own plays at every chance, which bloats the tree. On the
-   sample hand 3,244 of 3,253 positions were repeats.
-2. **Slow.** About 75 ms per replay, so about 13 positions per second.
+1. **Big hands still do not finish.** Any-time quick effects are no longer
+   chained to your own plays, so the sample hand finishes (about 400 positions,
+   down from about 2,370). Some hands still run past 20 seconds (4 of 14 tested).
+2. **Slow.** About 15 ms per replay on the owner's Windows PC.
 3. **Scoring is a placeholder.** It counts cards. It does not know that a
    negate is worth more than a beater, and it does not punish throwing cards away.
 4. **Zones are ignored.** The first free zone is always picked. That is wrong
@@ -70,18 +74,18 @@ Words used below:
 
 ## Next steps
 
-### Milestone 3: make the search sane (start here)
+### Milestone 3: make the search sane (one item left)
 
-- In `search.py::_options`, for `chain` prompts: read `special_count` from the
-  message (`decisions.py::_select_chain` currently throws it away). If it is 0
-  the prompt has only optional quick effects and no trigger effects. Default
-  to "Do not chain" only. Add `Limits.explore_chains` to turn full exploring
-  back on.
-- Add a cost to the scorer for cards lost from hand/field with no gain, so
-  "do less, same board" wins.
-- Re-run the sample hand. Target: search finishes on its own (`stopped_by:
-  finished`) in under 10 seconds.
-- Add 2 more sample decks with a known best line and a test for each. Pick
+- [x] Any-time quick effects are not chained to your own plays, unless
+  `Limits.explore_chains` / `--explore-chains` is on. `special_count` alone is
+  not enough: it is 0 only outside a chain, because the engine counts every
+  option while a chain is open. So the search remembers effects seen in a
+  `special_count` 0 prompt and skips those inside your own chains too. When the
+  opponent is in the chain, everything is still tried.
+- [x] "Do less, same board" wins. No extra cost was needed: a card in hand
+  already scores +1, shorter lines win ties, and `simplify` drops the rest.
+- [x] The sample hand finishes on its own in under 10 seconds.
+- [ ] Add 2 more sample decks with a known best line and a test for each. Pick
   decks the owner knows well so he can check the output by eye.
 
 ### Milestone 4: speed

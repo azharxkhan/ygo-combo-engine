@@ -31,6 +31,7 @@ class Choice:
     response: bytes
     action: str = ""  # machine-readable tag, e.g. "summon", "activate", "end_phase"
     codes: tuple[int, ...] = ()  # card codes involved, if any
+    effect: tuple[int, int, int] | None = None  # chain prompts: (code, location, effect id)
 
 
 @dataclass
@@ -39,6 +40,7 @@ class Decision:
     player: int
     choices: list[Choice] = field(default_factory=list)
     truncated: bool = False  # True if some legal answers were dropped by the cap
+    special_count: int = 0  # chain prompts: see _select_chain
 
 
 class _Reader:
@@ -300,16 +302,20 @@ def _select_sum(r: _Reader, db: CardDatabase) -> Decision:
 
 
 def _select_chain(r: _Reader, db: CardDatabase) -> Decision:
-    player, _special_count, forced = r.u8(), r.u8(), r.u8()
+    # special_count is 0 when every option is a quick effect that can be used at
+    # any time. While a chain is open the engine counts every option instead, so
+    # there it says nothing (see QuickEffect in processor.cpp).
+    player, special_count, forced = r.u8(), r.u8(), r.u8()
     r.u32(), r.u32()  # timing hints
-    decision = Decision("chain", player)
+    decision = Decision("chain", player, special_count=special_count)
     for index in range(r.u32()):
         code = r.u32()
         _con, loc, _seq, _pos = r.loc_info()
-        r.u64(), r.u8()
+        description, _mode = r.u64(), r.u8()
         decision.choices.append(
             Choice(
-                f"Chain {db.name(code)} (in {_where(loc)})", _i32(index), "activate", (code,)
+                f"Chain {db.name(code)} (in {_where(loc)})", _i32(index), "activate", (code,),
+                (code, loc, description),
             )
         )
     if not forced:

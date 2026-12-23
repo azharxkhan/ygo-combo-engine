@@ -38,11 +38,12 @@ def test_best_line_has_no_wasted_cards(search):
 
 
 def test_simplify_drops_a_move_that_does_nothing(env, search):
-    from ygocombo.search import ComboSearch
+    from ygocombo.search import ComboSearch, Limits
 
-    # Without the clean-up, the search keeps a line that uses Book of Moon on
-    # our own Invoked Mechaba, which gains nothing.
-    raw = ComboSearch(env, search.scenario, limits=search.limits, scorer=search.scorer,
+    # Without the clean-up, and with every chain explored, the search keeps a
+    # line that uses Book of Moon on our own Invoked Mechaba, which gains nothing.
+    raw = ComboSearch(env, search.scenario,
+                      limits=Limits(max_nodes=400, max_seconds=120, explore_chains=True), scorer=search.scorer,
                       keep=10, simplify=False).run()
     padded = next(line for line in raw.lines if line.meets_goal
                   and any("Book of Moon" in step for step in line.steps))

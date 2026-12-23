@@ -32,6 +32,7 @@ MAX_STDIN_CHARS = 64 * 1024
 MAX_LIST_ARG_CHARS = 2000
 MAX_NAME_CHARS = 120
 MAX_WANTED = 20
+EXPLORE_CHAINS_HELP = "also chain any-time quick effects to your own plays (much slower)"
 
 
 class InputError(ValueError):
@@ -121,7 +122,7 @@ def cmd_solve(args) -> int:
             max_nodes=args.max_nodes,
             max_depth=args.max_depth,
             max_seconds=args.max_seconds,
-            include_sets=args.include_sets,
+            include_sets=args.include_sets, explore_chains=args.explore_chains,
         )
         search = ComboSearch(
             env, scenario, limits=limits, scorer=BoardScorer(env, wanted), keep=args.keep
@@ -177,7 +178,7 @@ def cmd_odds(args) -> int:
     try:
         check_settings(args.hands, args.hand_size, args.seed)
         limits = Limits(max_nodes=args.max_nodes, max_depth=args.max_depth,
-                        max_seconds=args.max_seconds, include_sets=args.include_sets)
+                        max_seconds=args.max_seconds, include_sets=args.include_sets, explore_chains=args.explore_chains)
         if not 0 < args.total_seconds <= TOTAL_SECONDS_MAX:
             raise ValueError(f"--total-seconds must be above 0 and at most {TOTAL_SECONDS_MAX:g}")
         print(f"Drawing {args.hands} hands of {args.hand_size} cards (seed {args.seed}). "
@@ -222,7 +223,7 @@ def cmd_check(args) -> int:
             result = check_line(env, scenario, steps, wanted)
         else:
             limits = Limits(max_nodes=args.max_nodes, max_depth=args.max_depth,
-                            max_seconds=args.max_seconds, include_sets=args.include_sets)
+                            max_seconds=args.max_seconds, include_sets=args.include_sets, explore_chains=args.explore_chains)
             made = can_make(env, scenario, wanted, limits)
     except ValueError as exc:
         raise InputError(str(exc)) from exc
@@ -259,7 +260,8 @@ def cmd_check(args) -> int:
     if made.verdict == "not found":
         print(f"NOT POSSIBLE: no line makes {names} ({search.nodes} positions, every line tried).")
         print("That is within the search's rules: the first legal zone and battle position are "
-              "used, cards are only set with --include-sets, and the opponent never responds.")
+              "used, cards are only set with --include-sets, any-time quick effects are only chained "
+              "to your own plays with --explore-chains, and the opponent never responds.")
     else:
         print(f"UNKNOWN: no line found yet, but the search stopped at its limit ({search.stopped_by}). "
               "Raise --max-nodes / --max-seconds.")
@@ -291,9 +293,10 @@ def cmd_interrupt(args) -> int:
     try:
         scenario = Scenario(plain.deck, plain.hand, seed=plain.seed, opponent_hand=opponent)
         limits = Limits(max_nodes=args.max_nodes, max_depth=args.max_depth,
-                        max_seconds=args.max_seconds, include_sets=args.include_sets)
+                        max_seconds=args.max_seconds, include_sets=args.include_sets, explore_chains=args.explore_chains)
         recovery = Limits(max_nodes=args.recovery_nodes, max_depth=args.max_depth,
-                          max_seconds=args.recovery_seconds, include_sets=args.include_sets)
+                          max_seconds=args.recovery_seconds, include_sets=args.include_sets,
+                          explore_chains=args.explore_chains)
         if not 1 <= args.lines <= INTERRUPT_LINES_MAX:
             raise ValueError(f"--lines must be 1-{INTERRUPT_LINES_MAX}")
         if not 0 < args.total_seconds <= INTERRUPT_SECONDS_MAX:
@@ -392,6 +395,7 @@ def build_parser() -> argparse.ArgumentParser:
     solve.add_argument("--max-seconds", type=float, default=60.0)
     solve.add_argument("--keep", type=int, default=3, help="how many lines to show")
     solve.add_argument("--include-sets", action="store_true", help="also try setting cards")
+    solve.add_argument("--explore-chains", action="store_true", help=EXPLORE_CHAINS_HELP)
     solve.add_argument("--board", default="", help="write the best line as a combo board, e.g. combo.html")
     solve.add_argument("--force", action="store_true", help="replace an existing --board file")
     solve.set_defaults(func=cmd_solve)
@@ -407,6 +411,7 @@ def build_parser() -> argparse.ArgumentParser:
     odds.add_argument("--max-seconds", type=float, default=20.0, help="time limit per hand (default 20)")
     odds.add_argument("--total-seconds", type=float, default=1800.0, help="time limit for the whole run (default 1800)")
     odds.add_argument("--include-sets", action="store_true", help="also try setting cards")
+    odds.add_argument("--explore-chains", action="store_true", help=EXPLORE_CHAINS_HELP)
     odds.add_argument("--show-lines", action="store_true", help="print the combo for each hit")
     odds.add_argument("--any-size", action="store_true", help="skip 40-60 card size check")
     odds.set_defaults(func=cmd_odds)
@@ -419,6 +424,7 @@ def build_parser() -> argparse.ArgumentParser:
     chk.add_argument("--max-depth", type=int, default=40)
     chk.add_argument("--max-seconds", type=float, default=120.0)
     chk.add_argument("--include-sets", action="store_true", help="also try setting cards")
+    chk.add_argument("--explore-chains", action="store_true", help=EXPLORE_CHAINS_HELP)
     chk.set_defaults(func=cmd_check)
 
     inter = sub.add_parser("interrupt", help="where hand traps stop a line, and how to play around them")
@@ -433,6 +439,7 @@ def build_parser() -> argparse.ArgumentParser:
     inter.add_argument("--recovery-seconds", type=float, default=20.0, help="time limit after each interruption")
     inter.add_argument("--total-seconds", type=float, default=900.0, help="time limit for the whole run")
     inter.add_argument("--include-sets", action="store_true", help="also try setting cards")
+    inter.add_argument("--explore-chains", action="store_true", help=EXPLORE_CHAINS_HELP)
     inter.set_defaults(func=cmd_interrupt)
 
     imp = sub.add_parser("import", help="import a deck (ydke://, .ydk or text list) into decks/")

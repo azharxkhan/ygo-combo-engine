@@ -206,7 +206,8 @@ def analyse(
                 env, scenario,
                 limits=Limits(max_nodes=recovery_limits.max_nodes, max_depth=recovery_limits.max_depth,
                               max_seconds=max(0.1, min(recovery_limits.max_seconds, left)),
-                              include_sets=recovery_limits.include_sets),
+                              include_sets=recovery_limits.include_sets,
+                              explore_chains=recovery_limits.explore_chains),
                 scorer=scorer, keep=1, stop_at_goal=bool(wanted), prefix=point.prefix,
             )
             found = search.run()
