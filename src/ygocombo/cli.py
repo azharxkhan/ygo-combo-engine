@@ -38,6 +38,8 @@ MAX_LIST_ARG_CHARS = 2000
 MAX_NAME_CHARS = 120
 GOAL_HELP = "a goal file that says what a good board is, e.g. goals/invoked_sample.txt"
 EXPLORE_CHAINS_HELP = "also chain any-time quick effects to your own plays (much slower)"
+NO_DRAWS_HELP = "skip lines that draw cards, so nothing depends on a lucky draw"
+END_PHASE_HELP = "also play your End Phase, for effects that happen then (slower)"
 EXPLORE_ZONES_HELP = "try every monster zone, even when no Link monster is involved (much slower)"
 
 
@@ -141,7 +143,7 @@ def cmd_solve(args) -> int:
             max_depth=args.max_depth,
             max_seconds=args.max_seconds,
             include_sets=args.include_sets, explore_chains=args.explore_chains,
-                        explore_zones=args.explore_zones,
+                        explore_zones=args.explore_zones, end_phase=args.end_phase, no_draws=args.no_draws,
         )
         search = ComboSearch(
             env, scenario, limits=limits, scorer=BoardScorer(env, goal), keep=args.keep
@@ -170,6 +172,9 @@ def cmd_solve(args) -> int:
             print("  (do nothing)")
         for number, step in enumerate(line.steps, start=1):
             print(f"  {number}. {step}")
+        if line.draws:
+            print(f"  Careful: this line draws {line.draws} card(s). The search already knew what they "
+                  "would be, you will not. Try --no-draws, or other shuffles with --seed.")
         print("  End board:")
         _print_board(line.board, indent="    ")
     if board_path:
@@ -204,7 +209,7 @@ def cmd_odds(args) -> int:
         check_jobs(jobs)
         limits = Limits(max_nodes=args.max_nodes, max_depth=args.max_depth,
                         max_seconds=args.max_seconds, include_sets=args.include_sets, explore_chains=args.explore_chains,
-                        explore_zones=args.explore_zones)
+                        explore_zones=args.explore_zones, end_phase=args.end_phase, no_draws=args.no_draws)
         if not 0 < args.total_seconds <= TOTAL_SECONDS_MAX:
             raise ValueError(f"--total-seconds must be above 0 and at most {TOTAL_SECONDS_MAX:g}")
         print(f"Drawing {args.hands} hands of {args.hand_size} cards (seed {args.seed}). "
@@ -485,6 +490,8 @@ def build_parser() -> argparse.ArgumentParser:
     solve.add_argument("--include-sets", action="store_true", help="also try setting cards")
     solve.add_argument("--explore-chains", action="store_true", help=EXPLORE_CHAINS_HELP)
     solve.add_argument("--explore-zones", action="store_true", help=EXPLORE_ZONES_HELP)
+    solve.add_argument("--end-phase", action="store_true", help=END_PHASE_HELP)
+    solve.add_argument("--no-draws", action="store_true", help=NO_DRAWS_HELP)
     solve.add_argument("--board", default="", help="write the best line as a combo board, e.g. combo.html")
     solve.add_argument("--force", action="store_true", help="replace an existing --board file")
     solve.set_defaults(func=cmd_solve)
@@ -506,6 +513,8 @@ def build_parser() -> argparse.ArgumentParser:
     odds.add_argument("--include-sets", action="store_true", help="also try setting cards")
     odds.add_argument("--explore-chains", action="store_true", help=EXPLORE_CHAINS_HELP)
     odds.add_argument("--explore-zones", action="store_true", help=EXPLORE_ZONES_HELP)
+    odds.add_argument("--end-phase", action="store_true", help=END_PHASE_HELP)
+    odds.add_argument("--no-draws", action="store_true", help=NO_DRAWS_HELP)
     odds.add_argument("--show-lines", action="store_true", help="print the combo for each hit")
     odds.add_argument("--any-size", action="store_true", help="skip 40-60 card size check")
     odds.set_defaults(func=cmd_odds)

@@ -262,6 +262,10 @@ Good places to find decks: tournament results on
 - Monster zones are explored only when a Link monster is being placed or points
   at a free zone. A monster placed before the first Link takes the first free
   zone. Add `--explore-zones` to try them all (much slower).
+- The search knows the order of your deck, so a line may count on a lucky draw.
+  `solve` warns you when a line draws. Add `--no-draws` to skip those lines.
+- Your End Phase is not played. Add `--end-phase` to `solve` or `odds` for decks
+  that need it, such as Sky Striker Ace - Shizuku's search.
 - Battle position and card setting are simplified. See the plan.
 
 ## Third-party code

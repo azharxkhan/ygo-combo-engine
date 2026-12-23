@@ -1,0 +1,21 @@
+# What a good turn 1 looks like for decks/sky_striker_ycs_2026.ydk.
+# One card per line: the exact name, or its passcode. See "Goal files" in README.md.
+# Based on a published Radiant Typhoon Eldam one card combo that ends on Zero plus
+# Widow Anchor or Lemnisgate (masterduelmeta.com, June 2026).
+
+[want]
+Sky Striker Ace = Zero
+
+[need]
+follow-up 1
+
+# Spells to Set and use on the opponent's turn. They count while in your hand.
+[follow-up]
+Sky Striker Mecha - Widow Anchor
+Sky Striker Special Maneuver - Lemnisgate!
+
+[keep]
+Ash Blossom & Joyous Spring
+Droll & Lock Bird
+Infinite Impermanence
+Called by the Grave

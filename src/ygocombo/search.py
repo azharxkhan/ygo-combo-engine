@@ -6,8 +6,11 @@ How it works, in plain words:
   answers that got us here", and we rebuild it by replaying those answers
   in a fresh duel. The engine is deterministic (same seed + same answers =
   same game), so this is exact.
-* Depth-first search: follow one line as far as it goes, then come back and
-  try the next untried branch.
+* Follow one line as far as it goes, then pick an untried branch and do the
+  same from there. The picks take turns between the newest branch, the earliest
+  choice in the turn, and the best board so far (see _Frontier). Always taking
+  the newest one would spend a whole search inside the first opening of a long
+  combo deck. Every branch is still tried if the limits allow it.
 * Every time the engine asks "what do you want to do in your Main Phase?"
   we score the board. That is a point where you could stop and end your turn.
 * At your own chain prompts "Do not chain" is tried first, and the kept lines
@@ -28,6 +31,7 @@ Known shortcuts (see docs/BUILD_PLAN.md for the plan to remove them):
 
 from __future__ import annotations
 
+import heapq
 import time
 from collections import Counter
 from dataclasses import dataclass, field
@@ -68,6 +72,8 @@ class Limits:
     include_sets: bool = False  # also try setting monsters / spells / traps
     explore_chains: bool = False  # also chain any-time quick effects to your own plays
     explore_zones: bool = False  # try every monster zone, even when no Link is involved
+    no_draws: bool = False  # drop lines once they draw a card, since you cannot plan on it
+    end_phase: bool = False  # also end the turn from each position, for End Phase effects
 
     def __post_init__(self) -> None:
         if not 1 <= self.max_nodes <= NODE_LIMIT_MAX:
@@ -87,6 +93,7 @@ class Line:
     meets_goal: bool = False  # the end board has everything the goal asks for
     parts: tuple[tuple[str, float], ...] = ()  # where the score comes from
     missing: tuple[str, ...] = ()  # what the goal still asks for
+    draws: int = 0  # cards you draw on the way: the search knows them, a player would not
 
 
 @dataclass
@@ -184,6 +191,50 @@ class _Branch:
     steps: tuple[str, ...]
     depth: int
     origin: tuple | None = None  # main phase position this branch left from
+    score: float = 0.0  # score of the last main phase board before this branch
+
+
+class _Frontier:
+    """The branches not tried yet. pop() takes turns between three orders.
+
+    1. newest first: finish the line we are in
+    2. fewest choices made first: give every opening a try
+    3. best board first: go on from what already looks good
+    """
+
+    def __init__(self, first: _Branch):
+        self._waiting: dict[int, _Branch] = {}
+        self._newest: list[int] = []
+        self._earliest: list[tuple[int, int]] = []
+        self._best: list[tuple[float, int]] = []
+        self._added = 0
+        self._turn = 0
+        self.append(first)
+
+    def __len__(self) -> int:
+        return len(self._waiting)
+
+    def append(self, branch: _Branch) -> None:
+        self._added += 1
+        self._waiting[self._added] = branch
+        self._newest.append(self._added)
+        heapq.heappush(self._earliest, (branch.depth, self._added))
+        heapq.heappush(self._best, (-branch.score, -self._added))
+
+    def pop(self) -> _Branch:
+        turn, self._turn = self._turn, (self._turn + 1) % 3
+        while True:  # skip branches another order already took
+            if turn == 0:
+                number = self._newest.pop()
+            elif turn == 1:
+                number = heapq.heappop(self._earliest)[1]
+            else:
+                number = -heapq.heappop(self._best)[1]
+            if number in self._waiting:
+                return self._waiting.pop(number)
+
+    def clear(self) -> None:
+        self._waiting.clear()
 
 
 class ComboSearch:
@@ -217,6 +268,7 @@ class ComboSearch:
         self.simplify_lines = simplify  # drop moves that do not help (see simplify)
         self._free_effects: set = set()  # quick effects the engine showed are usable any time
         self._opponent_in_chain = False  # the open chain has an opponent's card in it
+        self._draws = 0  # cards you drew so far in the line being played
         self._summons = 0  # Normal and Special Summons so far in the line being played
         # With map_positions: every main phase position with its (meets goal, score),
         # and which positions lead to which. Used by interrupt.find_safest.
@@ -232,9 +284,9 @@ class ComboSearch:
         deadline = started + self.limits.max_seconds
         seen: set = set()
         best: dict[tuple, Line] = {}  # board fingerprint -> best line reaching it
-        stack = [_Branch(self.prefix, (), 0)]
+        stack = _Frontier(_Branch(self.prefix, (), 0))
 
-        while stack:
+        while len(stack):
             if result.nodes >= self.limits.max_nodes:
                 result.stopped_by = "max_nodes"
                 break
@@ -243,7 +295,7 @@ class ComboSearch:
                 break
             self._follow(stack.pop(), stack, seen, best, result, deadline)
 
-        result.lines = sorted(best.values(), key=lambda line: (-line.score, len(line.steps)))[
+        result.lines = sorted(best.values(), key=_best_first)[
             : self.keep
         ]
         if self.simplify_lines and result.lines:
@@ -254,7 +306,7 @@ class ComboSearch:
                 key = tuple((zone, tuple(names)) for zone, names in line.board.items())
                 if key not in cleaned or len(line.steps) < len(cleaned[key].steps):
                     cleaned[key] = line
-            result.lines = sorted(cleaned.values(), key=lambda line: (-line.score, len(line.steps)))
+            result.lines = sorted(cleaned.values(), key=_best_first)
             goal = next((line for line in result.lines if line.meets_goal), None)
             if goal is not None:
                 result.goal_steps = goal.steps
@@ -271,6 +323,7 @@ class ComboSearch:
         depth = branch.depth
         turns_seen = 0
         origin = branch.origin
+        score = branch.score
         self._start_line()
         duel = new_duel(self.env, self.scenario)
         try:
@@ -283,6 +336,15 @@ class ComboSearch:
 
             while True:
                 turns_seen += self._advance(duel)
+                if self.limits.no_draws and self._draws:
+                    return
+                if turns_seen > 1 and self.limits.end_phase and not duel.ended and duel.pending:
+                    # Your turn is over and its End Phase effects are done.
+                    result.nodes += 1
+                    board_key = _fingerprint(duel, read_decision(duel))[0]
+                    self._record(duel, steps, responses, board_key, best)
+                    self._check_goal(duel, steps, result, stack)
+                    return
                 if duel.ended or turns_seen > 1:
                     return  # game over, or something moved us to the next turn
                 if len(responses) >= RESPONSES_PER_LINE_MAX:
@@ -301,7 +363,7 @@ class ComboSearch:
                 if decision.kind == "idle":
                     result.nodes += 1
                     fingerprint = _fingerprint(duel, decision, self.limits.explore_zones)
-                    self._record(duel, steps, responses, fingerprint[0], best)
+                    score = self._record(duel, steps, responses, fingerprint[0], best)
                     if self.map_positions:
                         if fingerprint not in self.values:
                             self.values[fingerprint] = (self.scorer.meets_goal(duel),
@@ -309,14 +371,8 @@ class ComboSearch:
                         if origin is not None:
                             self.links.add((origin, fingerprint))
                         origin = fingerprint
-                    if self.scorer.meets_goal(duel):
-                        if not result.reached_goal:
-                            result.reached_goal = True
-                            result.goal_steps = tuple(steps)
-                        if self.stop_at_goal:
-                            result.stopped_by = "goal"
-                            stack.clear()
-                            return
+                    if self._check_goal(duel, steps, result, stack):
+                        return
                     if fingerprint in seen:
                         result.duplicates += 1
                         return
@@ -346,6 +402,7 @@ class ComboSearch:
                                 tuple(steps) + _step(decision, option),
                                 depth + 1,
                                 origin,
+                                score,
                             )
                         )
                 responses.append(first.response)
@@ -360,10 +417,23 @@ class ComboSearch:
         finally:
             duel.close()
 
+    def _check_goal(self, duel: Duel, steps: list[str], result: SearchResult, stack) -> bool:
+        """Note it if this board meets the goal. True if the search should stop."""
+        if not self.scorer.meets_goal(duel):
+            return False
+        if not result.reached_goal:
+            result.reached_goal = True
+            result.goal_steps = tuple(steps)
+        if self.stop_at_goal:
+            result.stopped_by = "goal"
+            stack.clear()
+        return self.stop_at_goal
+
     def _start_line(self) -> None:
         """Forget what _advance tracked about the previous line."""
         self._opponent_in_chain = False
         self._summons = 0
+        self._draws = 0
 
     def _advance(self, duel: Duel) -> int:
         """Run the engine; return how many new turns started."""
@@ -373,6 +443,8 @@ class ComboSearch:
                 turns += 1
             elif message.type in (C.MSG_SUMMONING, C.MSG_SPSUMMONING):
                 self._summons += 1
+            elif message.type == C.MSG_DRAW and message.data[0] == 0:
+                self._draws += int.from_bytes(message.data[1:5], "little")
             elif message.type == C.MSG_CHAINING and message.data[_CHAINING_PLAYER_OFFSET] != 0:
                 self._opponent_in_chain = True
             elif message.type == C.MSG_CHAIN_END:
@@ -402,6 +474,8 @@ class ComboSearch:
             allowed = {"activate", "spsummon", "summon"}
             if self.limits.include_sets:
                 allowed |= {"sset", "mset"}
+            if self.limits.end_phase:
+                allowed.add("end_phase")
             choices = [c for c in choices if c.action in allowed]
             choices.sort(key=lambda c: _IDLE_ORDER.get(c.action, 9))
             return _drop_identical(choices)
@@ -426,17 +500,18 @@ class ComboSearch:
         return _drop_identical(uncancelled or choices)
 
     def _record(self, duel: Duel, steps: list[str], responses: list[bytes], board_key: tuple,
-                best: dict) -> None:
+                best: dict) -> float:
         score = self.scorer.score(duel)
         current = best.get(board_key)
         if current is None or (score, -len(steps)) > (current.score, -len(current.steps)):
             best[board_key] = self._line(duel, steps, responses)
+        return score
 
     def _line(self, duel: Duel, steps: list[str], responses: list[bytes]) -> Line:
         parts = tuple(self.scorer.breakdown(duel))
         return Line(sum(points for _reason, points in parts), tuple(steps), board_summary(duel),
                     tuple(responses), self.scorer.meets_goal(duel), parts,
-                    self.scorer.missing(duel))
+                    self.scorer.missing(duel), self._draws)
 
     # ---- cleaning up a found line
 
@@ -508,6 +583,7 @@ class ComboSearch:
         responses = list(self.prefix)
         steps: list[str] = []
         wanted = iter(entries)
+        self._start_line()
         with new_duel(self.env, self.scenario) as duel:
             try:
                 turns = self._advance(duel)
@@ -518,8 +594,11 @@ class ComboSearch:
                     turns += self._advance(duel)
                 next_pick = next(wanted, None)
                 while True:
-                    if duel.ended or duel.pending is None or turns > 1:
+                    if duel.ended or duel.pending is None:
                         return None
+                    if turns > 1:  # fine only if the line meant to end the turn
+                        ended = self.limits.end_phase and next_pick is None
+                        return self._line(duel, steps, responses) if ended else None
                     if len(responses) >= RESPONSES_PER_LINE_MAX:
                         return None
                     decision = read_decision(duel)
@@ -554,6 +633,11 @@ class ComboSearch:
                     turns += self._advance(duel)
             except (InvalidResponse, UnsupportedDecision):
                 return None
+
+
+def _best_first(line: Line) -> tuple:
+    """Sort key: boards that meet the goal, then the score, then the shorter line."""
+    return (not line.meets_goal, -line.score, len(line.steps))
 
 
 def _move_starts(entries: list[tuple[str, str, str]]) -> list[int]:

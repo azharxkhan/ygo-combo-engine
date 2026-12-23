@@ -88,8 +88,29 @@ Words used below:
 - [x] "Do less, same board" wins. No extra cost was needed: a card in hand
   already scores +1, shorter lines win ties, and `simplify` drops the rest.
 - [x] The sample hand finishes on its own in under 10 seconds.
-- [ ] Add 2 more sample decks with a known best line and a test for each. Pick
-  decks the owner knows well so he can check the output by eye.
+- [x] First real deck: `decks/ryzeal_mitsurugi_ycs_2025.ydk` (1st place, YCS
+  Providence 2025), tests in `tests/test_real_deck.py`. From Ice Ryzeal alone the
+  search makes Ryzeal Detonator and Ame no Murakumo no Mitsurugi, the core of a
+  published one card combo. The combo's full end board uses cards this list does
+  not play, so it was not compared.
+- [x] The real deck showed that always trying the newest branch never left the
+  first opening in 50 seconds. The search now takes turns between the newest
+  branch, the earliest choice and the best board (`_Frontier`). Sample deck
+  scores did not change.
+- [ ] Long combos rarely finish: 8 of 8 random hands of this deck hit a 6 second
+  limit. The best line shown is the best one found, not the best possible.
+- [ ] Draws: the search knows what Dugares or Ryzeal Cross will draw. `solve` now
+  warns about it, but `odds` and `interrupt` do not, and lines are not penalised.
+- [ ] "Declare a card name" prompts are not supported, so those lines are dropped.
+- [x] Second real deck: `decks/sky_striker_ycs_2026.ydk` (3rd place, YCS Columbus
+  2026) with `goals/sky_striker.txt`. The search finds three published plays:
+  Radiant Typhoon Eldam alone into Zero plus Lemnisgate, Linkage chained to Engage,
+  and Roze into Shizuku's End Phase search.
+- [x] Boards that meet the goal now rank above boards that only score more points.
+  `solve` used to hide a goal board behind a higher scoring one.
+- [x] `--no-draws` skips lines that draw, `--end-phase` also plays your End Phase
+  (`solve` and `odds` only).
+- [ ] `check` and `interrupt` do not have `--no-draws` or `--end-phase` yet.
 
 ### Milestone 4: speed (done: cheaper replays)
 
@@ -129,7 +150,9 @@ Not done, if more speed is needed:
   monster lands in a zone it points to. The old search missed that.
 - Cost: the 12 random sample-deck hands gave the same best scores and took about
   40% longer (46s to 64s), because Almiraj is a Link monster.
-- [ ] Try it on a real deck that climbs through several Link monsters. With two
+- [x] Sky Striker climbs through 3 to 5 Link monsters in a line and works. A full
+  search does not finish in 30 seconds.
+- [ ] Try it on a deck that keeps several Link monsters on the field at once. With two
   or more Links around, exact zones count, so expect many more positions.
 
 ### Milestone 7: interruption (done for up to two cards)
@@ -153,7 +176,8 @@ Not done, if more speed is needed:
 - [x] Nibiru (`decks/nibiru_test.ydk`, a hand that makes up to 6 summons). It is
   only offered from the 5th summon. The safest line stops at 4 summons unless
   the board you want needs more. Same answer as brute force on 12 small hands,
-  each with and without a wanted board. Still untested on a real long combo.
+  each with and without a wanted board. On the real Ryzeal deck it finds a way to
+  make Detonator in 4 summons, so Nibiru can never be used.
 - On the sample deck the best board is usually also the safest line. Expect more
   difference on decks with several starters.
 
@@ -165,7 +189,9 @@ Not done, if more speed is needed:
   at a time. 500 hands of the sample deck
   went from 71s to 17s with 6 processes on the owner's PC.
 - [x] Hit rate with and without each card in the opening hand.
-- [ ] Try it on a real deck. If many hands come back unknown there, the search
+- [x] Real deck: 24 hands wanting Ryzeal Detonator, 12 seconds each, gave 15 hit,
+  2 miss, 7 unknown (13, 2 and 9 with the old search order).
+- [ ] Bring the unknown hands down. If many hands come back unknown, the search
   needs to be faster before the odds mean much.
 
 ### Later, optional
