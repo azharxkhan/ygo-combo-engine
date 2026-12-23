@@ -86,3 +86,67 @@ def test_run_odds_small_sample(env):
     assert result.hands[0].outcome == "hit"
     with pytest.raises(ValueError):
         run_odds(env, DECK, (), hands=1)
+
+
+def test_searching_hands_in_parallel_gives_the_same_answers(env):
+    from ygocombo.odds import run_odds
+    from ygocombo.search import Limits
+
+    def run(jobs):
+        order = []
+        result = run_odds(env, DECK, (MECHABA,), hands=12, seed=3, jobs=jobs, root=ROOT,
+                          limits=Limits(max_nodes=60, max_seconds=60),
+                          on_hand=lambda number, hand: order.append(number))
+        assert order == list(range(1, 13)) and result.stopped_by == "finished"
+        return [(h.hand, h.outcome, h.nodes, h.steps, h.cached) for h in result.hands]
+
+    assert run(1) == run(2)
+
+
+@pytest.mark.parametrize("jobs", [1, 2])
+def test_total_time_limit_stops_the_run(env, jobs):
+    from ygocombo.odds import run_odds
+    from ygocombo.search import Limits
+
+    result = run_odds(env, DECK, (MECHABA,), hands=2000, seed=1, jobs=jobs, root=ROOT,
+                      limits=Limits(max_nodes=300, max_seconds=20), total_seconds=2)
+    assert result.stopped_by == "total_seconds"
+    assert len(result.hands) < 2000 and result.seconds < 15
+
+
+def test_every_limit_reaches_the_search(env, monkeypatch):
+    """--explore-zones used to be dropped on the way."""
+    from dataclasses import replace
+
+    from ygocombo import odds
+    from ygocombo.search import Limits
+
+    limits = Limits(max_nodes=50, max_depth=30, max_seconds=5, include_sets=True,
+                    explore_chains=True, explore_zones=True)
+    seen = []
+    monkeypatch.setattr(odds, "_search_hand", lambda env, scorer, deck, hand, seed, limits, clean:
+                        seen.append(limits) or HandResult(hand, "miss", 0.0, 0))
+    odds.run_odds(env, DECK, (MECHABA,), hands=1, limits=limits)
+    assert [replace(l, max_seconds=5) for l in seen] == [limits]
+
+
+def test_bad_jobs_are_rejected(env):
+    from ygocombo.odds import JOBS_MAX, run_odds
+
+    for jobs in (0, JOBS_MAX + 1):
+        with pytest.raises(ValueError, match="jobs"):
+            run_odds(env, DECK, (MECHABA,), hands=1, jobs=jobs, root=ROOT)
+    with pytest.raises(ValueError, match="root"):
+        run_odds(env, DECK, (MECHABA,), hands=1, jobs=2)
+
+
+def test_card_odds_counts_each_hand_once():
+    from ygocombo.odds import card_odds
+
+    hands = [HandResult((1, 1, 2), "hit", 0.0, 0)] * 20 + [HandResult((2, 3), "miss", 0.0, 0)] * 15
+    hands += [HandResult((2, 4), "unknown", 0.0, 0)] * 5
+    cards = {card.code: card for card in card_odds(OddsResult(hands=hands))}
+    assert set(cards) == {1, 3}  # 2 is in every hand, 4 is in too few
+    assert (cards[1].hands, cards[1].hits, cards[1].other_hands, cards[1].other_hits) == (20, 20, 20, 0)
+    assert cards[1].clear and cards[3].clear
+    assert [card.code for card in card_odds(OddsResult(hands=hands))] == [1, 3]

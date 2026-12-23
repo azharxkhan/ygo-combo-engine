@@ -52,8 +52,7 @@ Words used below:
 - [x] Milestone 2: depth-first search over turn 1 with node, depth and time
       caps. Finds Aleister -> Invocation -> Invoked Mechaba -> recycle
       Invocation on the sample deck.
-- [x] First versions of Milestone 7 (`interrupt`: the opponent uses one card,
-      once) and Milestone 8 (`odds`).
+- [x] Milestone 7 for one card used once (`interrupt`) and Milestone 8 (`odds`).
 - [x] Deck importer, combo board page, `check` command, and clean-up of
       pointless moves in found lines.
 - [x] Strict input checks: deck files, card names and codes, search limits,
@@ -102,9 +101,9 @@ Words used below:
 
 Not done, if more speed is needed:
 
-- **Parallel search:** one worker process per hand is the easy win for `odds`.
-  For `solve`, one worker per top-level branch, but workers would not share the
-  list of positions already seen, so repeats go up.
+- **Parallel search for `solve`:** one worker per top-level branch, but workers
+  would not share the list of positions already seen, so repeats go up. (`odds`
+  already runs one hand per worker.)
 - **Fork snapshots (Linux/macOS/WSL only):** `os.fork()` copies the whole
   process, including the engine's memory, almost for free. Removes replays
   entirely, but does not work on native Windows.
@@ -150,10 +149,16 @@ Not done, if more speed is needed:
 - On the sample deck the best board is usually also the safest line. Expect more
   difference on decks with several starters.
 
-### Milestone 8: opening hand statistics
+### Milestone 8: opening hand statistics (done)
 
-- Deal thousands of random hands, solve each, and report "X% of hands reach
-  the target board". This is the feature deck builders want most.
+- [x] `odds` deals random hands, searches each one, and reports the hit rate with
+  a 95% range. Unknown hands widen the range on both sides.
+- [x] Several hands at a time (`--jobs`), one process each, same answers as one
+  at a time. 500 hands of the sample deck
+  went from 71s to 17s with 6 processes on the owner's PC.
+- [x] Hit rate with and without each card in the opening hand.
+- [ ] Try it on a real deck. If many hands come back unknown there, the search
+  needs to be faster before the odds mean much.
 
 ### Later, optional
 

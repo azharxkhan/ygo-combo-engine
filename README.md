@@ -199,10 +199,22 @@ PYTHONPATH=src python3 -m ygocombo odds \
 Every hand is reported as **hit** (reached the board), **miss** (every line
 within the limits was tried, none got there) or **unknown** (the search hit
 its limit first; raise `--max-nodes` / `--max-seconds` to settle these). The
-summary gives the hit rate and a 95% range for the true rate. 100 hands of
-the sample deck take about 40 seconds. `--seed` picks a different set of
-hands, `--hand-size 6` adds a sixth card, `--show-lines` prints each hit's
-combo, and `--total-seconds` caps the whole run (default 30 minutes).
+summary gives the hit rate and a 95% range for the true rate. Unknown hands
+widen that range on both sides, because they could go either way.
+
+Several hands are searched at the same time, by default half as many as your
+computer has processors. `--jobs 1` turns that off, `--jobs 10` uses more. The
+answers are the same either way, unless a hand runs into its time limit.
+
+The summary also shows the hit rate with and without each card in the opening
+hand. A `*` means the gap is probably more than luck. It shows which cards go
+together with hits, not why: a card can look bad only because it took the place
+of a starter.
+
+`--summary` hides the list of hands, `--seed` picks a different set of hands,
+`--hand-size 6` adds a sixth card, `--show-lines` prints each hit's combo, and
+`--total-seconds` caps the whole run (default 30 minutes). The most hands in one
+run is 10,000.
 
 The odds are only as good as the search: a miss means "not found within the
 limits", and the goldfish opponent never interrupts.
