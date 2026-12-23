@@ -66,8 +66,9 @@ Words used below:
    which 2,495 were repeats. Long modern combos are untested.
 2. **Replays.** About 5 to 10 ms each on the owner's Windows PC. No single hot
    spot is left: the time is spread over engine start-up, adding cards and play.
-3. **Scoring is a placeholder.** It counts cards. It does not know that a
-   negate is worth more than a beater, and it does not punish throwing cards away.
+3. **Scoring is only as good as your goal file.** Without one it just counts
+   cards. The points per role are a first guess, checked only on the sample deck.
+   A tagged card counts even if it cannot be used (e.g. Mechaba with no hand).
 4. **Zones are ignored.** The first free zone is always picked. That is wrong
    for Link decks, where arrows matter.
 5. **Not handled:** counter removal prompts, "declare a card name" prompts,
@@ -106,12 +107,14 @@ Not done, if more speed is needed:
   process, including the engine's memory, almost for free. Removes replays
   entirely, but does not work on native Windows.
 
-### Milestone 5: real scoring
+### Milestone 5: real scoring (done, points need tuning)
 
-- Let the user describe a good board in a small file: wanted cards, wanted
-  count of negates, cards that must stay in hand (hand traps).
-- Tag cards by role (negate, floodgate, removal, follow-up) from a hand-made
-  list per deck. Do not try to guess roles from card text.
+- [x] Goal files (`goal.py`, `--goal`): wanted cards with copies, minimums such
+  as `negate 2`, cards to keep in hand, and roles (negate, floodgate, removal,
+  follow-up) from a hand-made list per deck. Roles are never guessed.
+- [x] `solve` shows where each score came from.
+- [ ] Check the points per role (`ROLE_POINTS` in `search.py`) on two real decks
+  the owner knows well.
 
 ### Milestone 6: zones and Links
 

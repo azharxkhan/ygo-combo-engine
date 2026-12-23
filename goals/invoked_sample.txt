@@ -1,0 +1,32 @@
+# What a good turn 1 board looks like for decks/invoked_sample.ydk.
+# One card per line: the exact name, or its passcode. See "Goal files" in README.md.
+
+[want]
+Invoked Mechaba
+
+[need]
+negate 1
+
+[negate]
+Invoked Mechaba
+
+[floodgate]
+Invoked Caliga
+
+[removal]
+Invoked Raidjin
+Invoked Augoeides
+Invoked Elysium
+
+[follow-up]
+Aleister the Invoker
+Invocation
+
+[keep]
+Effect Veiler
+Ash Blossom & Joyous Spring
+Ghost Ogre & Snow Rabbit
+Nibiru, the Primal Being
+Droll & Lock Bird
+Artifact Lancea
+Infinite Impermanence

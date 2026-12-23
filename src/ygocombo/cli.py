@@ -19,6 +19,7 @@ from .check import can_make, check_line, read_line_file
 from .decisions import parse_decision
 from .deck import DeckError, load_ydk, validate_deck
 from .engine import EngineError, Environment, project_databases
+from .goal import MAX_WANTED, Goal, GoalError, read_goal_file
 from .goldfish import HAND_MAX, OPPONENT_HAND_MAX, Scenario, board_summary, new_duel
 from .interrupt import MAX_LINES as INTERRUPT_LINES_MAX
 from .interrupt import TOTAL_SECONDS_MAX as INTERRUPT_SECONDS_MAX
@@ -31,7 +32,7 @@ MAX_STDIN_CHARS = 64 * 1024
 
 MAX_LIST_ARG_CHARS = 2000
 MAX_NAME_CHARS = 120
-MAX_WANTED = 20
+GOAL_HELP = "a goal file that says what a good board is, e.g. goals/invoked_sample.txt"
 EXPLORE_CHAINS_HELP = "also chain any-time quick effects to your own plays (much slower)"
 
 
@@ -93,6 +94,20 @@ def _setup(args) -> tuple[Environment, Scenario]:
     return env, scenario
 
 
+def _goal(args, db: CardDatabase, *, required: bool = False) -> Goal:
+    """The goal from --want or --goal. Giving both is an error."""
+    if args.want and args.goal:
+        raise InputError("use --want or --goal, not both (put wanted cards under [want] in the goal file)")
+    goal = Goal()
+    if args.goal:
+        goal = read_goal_file(Path(args.goal), db)
+    elif args.want:
+        goal = Goal(resolve_cards(args.want, db, limit=MAX_WANTED, what="--want"))
+    if required and not goal.has_requirements:
+        raise InputError("say what the board must have: --want, or a --goal file with [want] or [need]")
+    return goal
+
+
 def cmd_moves(args) -> int:
     env, scenario = _setup(args)
     with new_duel(env, scenario) as duel:
@@ -114,9 +129,7 @@ def cmd_solve(args) -> int:
         except ValueError as exc:
             raise InputError(str(exc)) from exc
     env, scenario = _setup(args)
-    wanted = ()
-    if args.want:
-        wanted = resolve_cards(args.want, env.db, limit=MAX_WANTED, what="--want")
+    goal = _goal(args, env.db)
     try:
         limits = Limits(
             max_nodes=args.max_nodes,
@@ -125,7 +138,7 @@ def cmd_solve(args) -> int:
             include_sets=args.include_sets, explore_chains=args.explore_chains,
         )
         search = ComboSearch(
-            env, scenario, limits=limits, scorer=BoardScorer(env, wanted), keep=args.keep
+            env, scenario, limits=limits, scorer=BoardScorer(env, goal), keep=args.keep
         )
     except ValueError as exc:
         raise InputError(str(exc)) from exc
@@ -143,6 +156,10 @@ def cmd_solve(args) -> int:
         print(f"{result.truncated_decisions} prompts had too many answers and were capped.")
     for rank, line in enumerate(result.lines, start=1):
         print(f"\n#{rank}  score {line.score:g}  ({len(line.steps)} steps)")
+        if args.goal:
+            print("  Score: " + ", ".join(f"{reason} +{points:g}" for reason, points in line.parts))
+            if line.missing:
+                print("  Goal still missing: " + ", ".join(line.missing))
         if not line.steps:
             print("  (do nothing)")
         for number, step in enumerate(line.steps, start=1):
@@ -164,7 +181,7 @@ def cmd_odds(args) -> int:
     env = Environment.from_project_root(Path(args.root))
     deck = load_ydk(Path(args.deck))
     validate_deck(deck, env.db, enforce_size=not args.any_size)
-    wanted = resolve_cards(args.want, env.db, limit=MAX_WANTED, what="--want")
+    goal = _goal(args, env.db, required=True)
     db = env.db
 
     def show(number: int, hand: HandResult) -> None:
@@ -183,7 +200,7 @@ def cmd_odds(args) -> int:
             raise ValueError(f"--total-seconds must be above 0 and at most {TOTAL_SECONDS_MAX:g}")
         print(f"Drawing {args.hands} hands of {args.hand_size} cards (seed {args.seed}). "
               "Each one is searched for the wanted board.", flush=True)
-        result = run_odds(env, deck, wanted, hands=args.hands, hand_size=args.hand_size,
+        result = run_odds(env, deck, goal, hands=args.hands, hand_size=args.hand_size,
                           seed=args.seed, limits=limits, total_seconds=args.total_seconds,
                           on_hand=show, clean_lines=args.show_lines)
     except ValueError as exc:
@@ -191,8 +208,7 @@ def cmd_odds(args) -> int:
 
     total = len(result.hands)
     hits, misses, unknown = result.count("hit"), result.count("miss"), result.count("unknown")
-    want_names = ", ".join(db.name(code) for code in wanted)
-    print(f"\nWanted on the field: {want_names}")
+    print(f"\nWanted board: {goal.describe(db)}")
     print(f"Searched {total} hands in {result.seconds:.0f}s: "
           f"{hits} hit, {misses} miss, {unknown} unknown.")
     if result.stopped_by == "total_seconds":
@@ -214,26 +230,24 @@ def cmd_odds(args) -> int:
 
 def cmd_check(args) -> int:
     env, scenario = _setup(args)
-    wanted = ()
-    if args.want:
-        wanted = resolve_cards(args.want, env.db, limit=MAX_WANTED, what="--want")
+    goal = _goal(args, env.db)
     try:
         if args.line:
             steps = read_line_file(Path(args.line))
-            result = check_line(env, scenario, steps, wanted)
+            result = check_line(env, scenario, steps, goal)
         else:
             limits = Limits(max_nodes=args.max_nodes, max_depth=args.max_depth,
                             max_seconds=args.max_seconds, include_sets=args.include_sets, explore_chains=args.explore_chains)
-            made = can_make(env, scenario, wanted, limits)
+            made = can_make(env, scenario, goal, limits)
     except ValueError as exc:
         raise InputError(str(exc)) from exc
 
     if args.line:
         if result.ok:
             print(f"The line works: all {result.steps_done} steps are legal.")
-            if wanted:
+            if goal.has_requirements:
                 print("It makes the wanted board." if result.meets_goal
-                      else "But it does NOT end with every wanted card on the field.")
+                      else "But it does NOT end with everything the wanted board needs.")
         else:
             print(f"The line breaks after {result.steps_done} of {len(steps)} steps: {result.error}.")
             if result.legal:
@@ -247,9 +261,9 @@ def cmd_check(args) -> int:
         if result.board:
             print("Board at that point:" if not result.ok else "End board:")
             _print_board(result.board)
-        return 0 if result.ok and (result.meets_goal or not wanted) else 1
+        return 0 if result.ok and (result.meets_goal or not goal.has_requirements) else 1
 
-    names = ", ".join(env.db.name(c) for c in wanted)
+    names = goal.describe(env.db)
     search = made.search
     if made.verdict == "possible":
         print(f"POSSIBLE: this hand can make {names}. Found after {search.nodes} positions:")
@@ -285,9 +299,7 @@ def _outcome_text(outcome: Outcome, wanted: bool) -> str:
 
 def cmd_interrupt(args) -> int:
     env, plain = _setup(args)
-    wanted = ()
-    if args.want:
-        wanted = resolve_cards(args.want, env.db, limit=MAX_WANTED, what="--want")
+    goal = _goal(args, env.db)
     opponent = resolve_cards(args.opp, env.db, limit=OPPONENT_HAND_MAX, what="--opp")
     db = env.db
     try:
@@ -303,7 +315,7 @@ def cmd_interrupt(args) -> int:
             raise ValueError(f"--total-seconds must be above 0 and at most {INTERRUPT_SECONDS_MAX:g}")
         print(f"Opponent holds: {', '.join(db.name(c) for c in opponent)} "
               "(they use one card, once). Searching...", flush=True)
-        result = analyse(env, scenario, wanted, lines=args.lines, limits=limits,
+        result = analyse(env, scenario, goal, lines=args.lines, limits=limits,
                          recovery_limits=recovery, total_seconds=args.total_seconds)
     except ValueError as exc:
         raise InputError(str(exc)) from exc
@@ -330,7 +342,7 @@ def cmd_interrupt(args) -> int:
         for outcome in report.outcomes:
             point = outcome.interruption
             where = f"after step {point.after_steps}" if point.after_steps else "before your first move"
-            print(f"    - {where}: {' -> '.join(point.opponent)}: {_outcome_text(outcome, bool(wanted))}")
+            print(f"    - {where}: {' -> '.join(point.opponent)}: {_outcome_text(outcome, goal.has_requirements)}")
         if report.points_capped:
             print("    (more points exist, only the first ones were checked)")
         worst = report.worst
@@ -390,6 +402,7 @@ def build_parser() -> argparse.ArgumentParser:
     solve = sub.add_parser("solve", help="search for the best turn 1 board")
     common(solve)
     solve.add_argument("--want", default="", help="cards you want on the field (same format as --hand)")
+    solve.add_argument("--goal", default="", help=GOAL_HELP)
     solve.add_argument("--max-nodes", type=int, default=2000)
     solve.add_argument("--max-depth", type=int, default=40)
     solve.add_argument("--max-seconds", type=float, default=60.0)
@@ -402,7 +415,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     odds = sub.add_parser("odds", help="how often a random hand reaches the wanted board")
     odds.add_argument("--deck", required=True, help="path to a .ydk deck file")
-    odds.add_argument("--want", required=True, help="cards that must all be on the field (same format as --hand)")
+    odds.add_argument("--want", default="", help="cards that must all be on the field (same format as --hand)")
+    odds.add_argument("--goal", default="", help=GOAL_HELP)
     odds.add_argument("--hands", type=int, default=50, help="random hands to try (default 50, max 1000)")
     odds.add_argument("--hand-size", type=int, default=5, help="5 (default) or 6")
     odds.add_argument("--seed", type=int, default=1, help="seed for drawing hands (default 1)")
@@ -419,6 +433,7 @@ def build_parser() -> argparse.ArgumentParser:
     chk = sub.add_parser("check", help="is a combo possible? (search for it, or test your written line)")
     common(chk)
     chk.add_argument("--want", default="", help="cards that must end on the field (same format as --hand)")
+    chk.add_argument("--goal", default="", help=GOAL_HELP)
     chk.add_argument("--line", default="", help="a text file with your steps, one per line, worded like solve's output")
     chk.add_argument("--max-nodes", type=int, default=5000)
     chk.add_argument("--max-depth", type=int, default=40)
@@ -431,6 +446,7 @@ def build_parser() -> argparse.ArgumentParser:
     common(inter)
     inter.add_argument("--opp", required=True, help="opponent's hand traps (same format as --hand)")
     inter.add_argument("--want", default="", help="cards you want on the field (same format as --hand)")
+    inter.add_argument("--goal", default="", help=GOAL_HELP)
     inter.add_argument("--lines", type=int, default=3, help="how many of the best lines to test (default 3)")
     inter.add_argument("--max-nodes", type=int, default=2000)
     inter.add_argument("--max-depth", type=int, default=40)
@@ -458,7 +474,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         return args.func(args)
-    except (InputError, DeckError) as exc:
+    except (InputError, DeckError, GoalError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     except EngineError as exc:

@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 
 from .decisions import Decision, parse_decision
 from .engine import Environment
+from .goal import Goal
 from .goldfish import Scenario, new_duel
 from .search import BoardScorer, ComboSearch, Limits, Line, _step
 
@@ -171,7 +172,7 @@ def _expand(env: Environment, scenario: Scenario, prefix: tuple[bytes, ...],
 def analyse(
     env: Environment,
     scenario: Scenario,
-    wanted: tuple[int, ...],
+    wanted: Goal | tuple[int, ...],
     *,
     lines: int = 3,
     limits: Limits | None = None,
@@ -208,7 +209,7 @@ def analyse(
                               max_seconds=max(0.1, min(recovery_limits.max_seconds, left)),
                               include_sets=recovery_limits.include_sets,
                               explore_chains=recovery_limits.explore_chains),
-                scorer=scorer, keep=1, stop_at_goal=bool(wanted), prefix=point.prefix,
+                scorer=scorer, keep=1, stop_at_goal=scorer.goal.has_requirements, prefix=point.prefix,
             )
             found = search.run()
             best = found.lines[0] if found.lines else None

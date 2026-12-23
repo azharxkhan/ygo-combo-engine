@@ -7,7 +7,7 @@ It does not re-implement the rules. It drives the same open source engine that
 EDOPro uses (`ygopro-core`) with the Project Ignis card scripts, so every move
 it finds is one the simulator would allow.
 
-Status: early. Milestones 1 and 2 of [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md) work.
+Status: early. See [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md) for what works and what is next.
 
 ## Setup (Linux, macOS, or WSL on Windows)
 
@@ -64,6 +64,39 @@ Found lines are cleaned up before they are shown: each move (with its costs
 and targets) is taken out in turn and the rest is replayed in the engine. The
 shorter line is kept if the end board is at least as good, so moves like
 Twin Twisters on your own spell are dropped.
+
+## Goal files
+
+`--want` only says which cards must be on the field. A goal file also says what
+your cards do, so the search can tell a good board from a big one:
+
+```bash
+PYTHONPATH=src python3 -m ygocombo solve --deck decks/invoked_sample.ydk \
+  --hand "Aleister the Invoker, Honest, Book of Moon, Effect Veiler, Twin Twisters" \
+  --goal goals/invoked_sample.txt
+```
+
+It is a text file with one card per line (exact name or passcode) under these
+sections. Use only the ones you need:
+
+| Section | Meaning | Counts where | Points |
+|---|---|---|---|
+| `[want]` | must be there (list a card twice for two copies) | field | 100 |
+| `[negate]` | stops an opponent's play | field | 30 |
+| `[floodgate]` | stops the opponent doing something at all | field | 25 |
+| `[removal]` | gets rid of an opponent's card | field | 15 |
+| `[keep]` | do not spend it, e.g. hand traps | hand | 12 |
+| `[follow-up]` | helps next turn | hand | 6 |
+| `[need]` | minimums such as `negate 2` or `keep 1` | | |
+
+Points add up, on top of 10 per Extra Deck monster, 3 per other monster, 2 per
+spell/trap on the field and 1 per card in hand. Face-down monsters do not count
+as wanted or tagged. `solve` shows where each score came from.
+
+`[want]` and `[need]` decide whether a board counts as made in `check`, `odds`
+and `interrupt`. The other sections only change which line is ranked best. Tags
+are only what you write: nothing is guessed from card text.
+[goals/invoked_sample.txt](goals/invoked_sample.txt) is a full example.
 
 ## Is a combo possible?
 

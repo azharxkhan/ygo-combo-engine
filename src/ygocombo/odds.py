@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 
 from .deck import Deck
 from .engine import Environment
+from .goal import Goal
 from .goldfish import Scenario
 from .search import BoardScorer, ComboSearch, Limits
 
@@ -99,7 +100,7 @@ def sample_hands(deck: Deck, count: int, hand_size: int, seed: int) -> Iterator[
 def run_odds(
     env: Environment,
     deck: Deck,
-    wanted: tuple[int, ...],
+    wanted: Goal | tuple[int, ...],
     *,
     hands: int = 50,
     hand_size: int = 5,
@@ -110,8 +111,8 @@ def run_odds(
     clean_lines: bool = False,
 ) -> OddsResult:
     """Sample opening hands and search each one for the wanted board."""
-    if not wanted:
-        raise ValueError("odds need at least one wanted card")
+    if not Goal.of(wanted).has_requirements:
+        raise ValueError("odds need at least one wanted card, or a goal file with [want] or [need]")
     if not 0 < total_seconds <= TOTAL_SECONDS_MAX:
         raise ValueError(f"total_seconds must be above 0 and at most {TOTAL_SECONDS_MAX:g}")
     limits = limits or Limits(max_nodes=300, max_seconds=20.0)

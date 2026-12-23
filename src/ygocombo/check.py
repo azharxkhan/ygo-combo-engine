@@ -30,6 +30,7 @@ from pathlib import Path
 
 from .decisions import UnsupportedDecision, parse_decision
 from .engine import Environment, InvalidResponse
+from .goal import Goal
 from .goldfish import Scenario, board_summary, new_duel
 from .search import (
     _FIRST_ONLY_KINDS, RESPONSES_PER_LINE_MAX, BoardScorer, ComboSearch, Limits, Line,
@@ -50,26 +51,22 @@ _AUTO_DECLINE = ("pass", "no")
 class CanMake:
     verdict: str  # possible | not found | unknown
     line: Line | None  # proof when possible, else the best board reached
-    missing: tuple[str, ...]  # wanted cards not on the field in that best board
+    missing: tuple[str, ...]  # what the goal still asks for in that best board
     search: SearchResult
 
 
-def can_make(env: Environment, scenario: Scenario, wanted: tuple[int, ...],
+def can_make(env: Environment, scenario: Scenario, wanted: Goal | tuple[int, ...],
              limits: Limits | None = None) -> CanMake:
-    if not wanted:
-        raise ValueError("say which cards must be on the field")
     scorer = BoardScorer(env, wanted)
+    if not scorer.goal.has_requirements:
+        raise ValueError("say which cards must be on the field (or use a goal file with [want] or [need])")
     found = ComboSearch(env, scenario, limits=limits or Limits(), scorer=scorer, keep=5,
                         stop_at_goal=True).run()
     if found.reached_goal:
         line = next((l for l in found.lines if l.meets_goal), found.lines[0] if found.lines else None)
         return CanMake("possible", line, (), found)
     best = found.lines[0] if found.lines else None
-    on_field = set()
-    if best:
-        for zone in ("monster zone", "spell/trap zone"):
-            on_field |= {name.split(" [")[0] for name in best.board.get(zone, [])}
-    missing = tuple(env.db.name(code) for code in wanted if env.db.name(code) not in on_field)
+    missing = best.missing if best else ()
     verdict = "not found" if found.stopped_by == "finished" else "unknown"
     return CanMake(verdict, best, missing, found)
 
@@ -122,7 +119,7 @@ def parse_steps(text: str) -> list[str]:
 
 
 def check_line(env: Environment, scenario: Scenario, steps: list[str],
-               wanted: tuple[int, ...] = ()) -> LineCheck:
+               wanted: Goal | tuple[int, ...] = ()) -> LineCheck:
     """Play written steps in the engine. Stops at the first one that is not legal."""
     if not steps or len(steps) > MAX_LINE_STEPS:
         raise ValueError(f"the line must have 1-{MAX_LINE_STEPS} steps")

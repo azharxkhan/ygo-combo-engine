@@ -27,11 +27,13 @@ Known shortcuts (see docs/BUILD_PLAN.md for the plan to remove them):
 from __future__ import annotations
 
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 
 from . import constants as C
 from .decisions import Choice, Decision, UnsupportedDecision, parse_decision
 from .engine import Duel, Environment, InvalidResponse
+from .goal import FIELD_ROLES, Goal, count_cards
 from .goldfish import Scenario, board_summary, new_duel
 
 # Hard ceilings so a bad input cannot make the search run forever.
@@ -41,6 +43,9 @@ TIME_LIMIT_MAX = 3600.0
 PENDING_BRANCH_MAX = 100_000
 RESPONSES_PER_LINE_MAX = 2_000  # engine answers in one line, including forced ones
 SIMPLIFY_REPLAYS_MAX = 150  # replays spent cleaning up the kept lines of one search
+# Points per tagged card (goal files). A negate beats three spare bodies, and a
+# kept hand trap beats any untagged card in hand.
+ROLE_POINTS = {"negate": 30.0, "floodgate": 25.0, "removal": 15.0, "follow-up": 6.0, "keep": 12.0}
 _PASS_LABEL = "Do not chain"  # must match decisions._select_chain
 _CHAINING_PLAYER_OFFSET = 14  # MSG_CHAINING: u32 code, 10 byte location, u8 player
 _MOVE_ACTIONS = {"activate", "summon", "spsummon", "sset", "mset", "reposition", "yes"}
@@ -74,7 +79,9 @@ class Line:
     steps: tuple[str, ...]
     board: dict[str, list[str]]
     responses: tuple[bytes, ...] = ()  # engine answers that replay this line exactly
-    meets_goal: bool = False  # every wanted card is on the field at the end
+    meets_goal: bool = False  # the end board has everything the goal asks for
+    parts: tuple[tuple[str, float], ...] = ()  # where the score comes from
+    missing: tuple[str, ...] = ()  # what the goal still asks for
 
 
 @dataclass
@@ -88,63 +95,82 @@ class SearchResult:
     truncated_decisions: int = 0
     seconds: float = 0.0
     stopped_by: str = "finished"  # finished | goal | max_nodes | max_seconds
-    reached_goal: bool = False  # a position had every wanted card on the field
+    reached_goal: bool = False  # a position met the goal
     goal_steps: tuple[str, ...] = ()  # the first line found that reached it
 
 
 class BoardScorer:
-    """Placeholder scoring. Higher is better.
+    """Scores a board by your goal. Higher is better.
 
-    +100 per wanted card face-up on the field
-    +10  per Extra Deck monster on the field
-    +3   per other monster on the field
-    +2   per spell/trap on the field
-    +1   per card in hand
+    Every board:
+      +10 per Extra Deck monster on the field, +3 per other monster
+      +2  per spell/trap on the field, +1 per card in hand
+    From the goal (a list of wanted cards, or a goal file, see goal.py):
+      +100 per wanted card on the field, up to the number of copies wanted
+      +ROLE_POINTS per tagged card, on the field or in hand depending on the role
+    Face-down monsters do not count as wanted or tagged.
     Ties are broken in favour of shorter lines by the search.
     """
 
-    def __init__(self, env: Environment, wanted: tuple[int, ...] = ()):
+    def __init__(self, env: Environment, goal: Goal | tuple[int, ...] = ()):
         self.db = env.db
-        self.wanted = set(wanted)
+        self.goal = Goal.of(goal)
+        self._wanted = count_cards(self.goal.wanted, env.db)
+        self._roles = {role: set(count_cards(codes, env.db))
+                       for role, codes in self.goal.roles.items()}
 
     def score(self, duel: Duel) -> float:
-        total = 0.0
+        return sum(points for _reason, points in self.breakdown(duel))
+
+    def breakdown(self, duel: Duel) -> list[tuple[str, float]]:
+        """The score as (reason, points) pairs."""
+        extra = other = 0
         for card in duel.cards_in(0, C.LOCATION_MZONE):
             record = self.db.get(card.code)
-            total += 10 if record and record.is_extra_deck else 3
-            if self._is_wanted(card.code) and card.position & C.POS_FACEUP:
-                total += 100
-        for card in duel.cards_in(0, C.LOCATION_SZONE):
-            total += 2
-            if self._is_wanted(card.code):
-                total += 100
-        total += duel.count(0, C.LOCATION_HAND)
-        return total
+            if record and record.is_extra_deck:
+                extra += 1
+            else:
+                other += 1
+        parts: list[tuple[str, float]] = [
+            ("Extra Deck monsters", 10.0 * extra),
+            ("other monsters", 3.0 * other),
+            ("spells/traps on field", 2.0 * duel.count(0, C.LOCATION_SZONE)),
+            ("cards in hand", 1.0 * duel.count(0, C.LOCATION_HAND)),
+        ]
+        field_cards, hand = self._cards(duel)
+        for code, copies in (self._wanted & field_cards).items():
+            parts.append((f"wanted: {self.db.name(code)}", 100.0 * copies))
+        for role, codes in self._roles.items():
+            for code, copies in (field_cards if role in FIELD_ROLES else hand).items():
+                if code in codes:
+                    parts.append((f"{role}: {self.db.name(code)}", ROLE_POINTS[role] * copies))
+        return [part for part in parts if part[1]]
+
+    def missing(self, duel: Duel) -> tuple[str, ...]:
+        """What the goal still asks for on this board. Empty when it is met."""
+        field_cards, hand = self._cards(duel)
+        out = [self.db.name(code) for code in (self._wanted - field_cards).elements()]
+        for role, need in self.goal.needs.items():
+            place = field_cards if role in FIELD_ROLES else hand
+            have = sum(n for code, n in place.items() if code in self._roles[role])
+            if have < need:
+                out.append(f"{need - have} more {role}")
+        return tuple(out)
 
     def meets_goal(self, duel: Duel) -> bool:
-        """True when every wanted card is on the field (monsters face-up).
+        """True when the board has everything the goal asks for.
 
-        With no wanted cards there is no goal.
+        A goal that asks for nothing (no wanted cards, no minimums) is never met.
         """
-        if not self.wanted:
-            return False
+        return self.goal.has_requirements and not self.missing(duel)
+
+    def _cards(self, duel: Duel) -> tuple[Counter, Counter]:
+        """Your cards on the field (monsters face-up only) and in hand, by card."""
         on_field = [card.code for card in duel.cards_in(0, C.LOCATION_MZONE)
                     if card.position & C.POS_FACEUP]
         on_field += [card.code for card in duel.cards_in(0, C.LOCATION_SZONE)]
-        missing = set(self.wanted)
-        for code in on_field:
-            record = self.db.get(code)
-            for key in (code, record.alias if record else None):
-                if key in missing:
-                    missing.discard(key)
-                    break
-        return not missing
-
-    def _is_wanted(self, code: int) -> bool:
-        if code in self.wanted:
-            return True
-        record = self.db.get(code)
-        return bool(record and record.alias in self.wanted)
+        in_hand = [card.code for card in duel.cards_in(0, C.LOCATION_HAND)]
+        return count_cards(on_field, self.db), count_cards(in_hand, self.db)
 
 
 @dataclass
@@ -371,8 +397,13 @@ class ComboSearch:
         score = self.scorer.score(duel)
         current = best.get(board_key)
         if current is None or (score, -len(steps)) > (current.score, -len(current.steps)):
-            best[board_key] = Line(score, tuple(steps), board_summary(duel), tuple(responses),
-                                   self.scorer.meets_goal(duel))
+            best[board_key] = self._line(duel, steps, responses)
+
+    def _line(self, duel: Duel, steps: list[str], responses: list[bytes]) -> Line:
+        parts = tuple(self.scorer.breakdown(duel))
+        return Line(sum(points for _reason, points in parts), tuple(steps), board_summary(duel),
+                    tuple(responses), self.scorer.meets_goal(duel), parts,
+                    self.scorer.missing(duel))
 
     # ---- cleaning up a found line
 
@@ -467,8 +498,7 @@ class ComboSearch:
                     elif next_pick is None:
                         if decision.kind != "idle":
                             return None
-                        return Line(self.scorer.score(duel), tuple(steps), board_summary(duel),
-                                    tuple(responses), self.scorer.meets_goal(duel))
+                        return self._line(duel, steps, responses)
                     else:
                         kind, label, _action = next_pick
                         choice = next((c for c in decision.choices if c.label == label), None)
