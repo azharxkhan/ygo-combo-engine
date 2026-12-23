@@ -61,10 +61,11 @@ Words used below:
 
 ## Known problems, most important first
 
-1. **Big hands still do not finish.** Any-time quick effects are no longer
-   chained to your own plays, so the sample hand finishes (about 400 positions,
-   down from about 2,370). Some hands still run past 20 seconds (4 of 14 tested).
-2. **Slow.** About 15 ms per replay on the owner's Windows PC.
+1. **Two-starter hands are still slow.** The sample hand takes about 2 seconds,
+   but the slowest of 14 random hands took 30 seconds and 3,773 positions, of
+   which 2,495 were repeats. Long modern combos are untested.
+2. **Replays.** About 5 to 10 ms each on the owner's Windows PC. No single hot
+   spot is left: the time is spread over engine start-up, adding cards and play.
 3. **Scoring is a placeholder.** It counts cards. It does not know that a
    negate is worth more than a beater, and it does not punish throwing cards away.
 4. **Zones are ignored.** The first free zone is always picked. That is wrong
@@ -88,16 +89,22 @@ Words used below:
 - [ ] Add 2 more sample decks with a known best line and a test for each. Pick
   decks the owner knows well so he can check the output by eye.
 
-### Milestone 4: speed
+### Milestone 4: speed (done: cheaper replays)
 
-Pick one, measure before and after:
+- [x] **Cheaper replays.** About 70% of search time was Lua parsing the same ~50
+  scripts for every new duel. `Environment._compiled_script` now has the
+  engine's own Lua parse each script once and keeps the result in memory.
+  Searches are 2 to 3 times faster with identical lines. Parsed code must never
+  be loaded from disk: Lua does not check it for safety.
 
+Not done, if more speed is needed:
+
+- **Parallel search:** one worker process per hand is the easy win for `odds`.
+  For `solve`, one worker per top-level branch, but workers would not share the
+  list of positions already seen, so repeats go up.
 - **Fork snapshots (Linux/macOS/WSL only):** `os.fork()` copies the whole
-  process, including the engine's memory, almost for free. A child process
-  explores a branch and reports back over a pipe. Removes replays entirely.
-- **Cheaper replays:** profile `Duel.__init__`. Most of the 28 ms start-up is
-  Lua re-reading `utility.lua` and friends for every new duel.
-- **Parallel search:** one worker process per top-level branch.
+  process, including the engine's memory, almost for free. Removes replays
+  entirely, but does not work on native Windows.
 
 ### Milestone 5: real scoring
 

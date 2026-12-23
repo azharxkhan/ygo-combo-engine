@@ -170,6 +170,7 @@ class Environment:
 
         self._script_paths = self._index_scripts(script_dir)
         self._script_cache: dict[str, bytes] = {}
+        self._compiled_cache: dict[str, bytes] = {}
         self._setcode_arrays: dict[int, ctypes.Array] = {}
         self.log: list[tuple[int, str]] = []
 
@@ -276,10 +277,64 @@ class Environment:
         self._script_cache[name] = content
         return content
 
+    def _compiled_script(self, name: str) -> bytes | None:
+        """The script, already parsed by the engine's own Lua.
+
+        Every replay is a new duel that loads the same ~50 scripts, and parsing
+        their text was most of the search time. The parsed form is made once
+        and kept in memory only. It is never read from or written to disk,
+        because Lua does not check parsed code for safety.
+        """
+        compiled = self._compiled_cache.get(name)
+        if compiled is None:
+            source = self._load_script_bytes(name)
+            if source is None:
+                return None
+            # If it does not parse, hand over the text so the engine reports why.
+            compiled = self._compile_script(name, source) or source
+            self._compiled_cache[name] = compiled
+        return compiled
+
+    def _compile_script(self, name: str, source: bytes) -> bytes | None:
+        """Parse a script in an empty throwaway duel. The script is not run.
+
+        The engine has no call for this, so a small Lua snippet parses the text
+        and sends the result back as hex through the log callback.
+        """
+        output: list[bytes] = []
+        log_handler = LogHandler(lambda _payload, message, _type: output.append(message))
+        options = OCG_DuelOptions()
+        for i in range(4):
+            options.seed[i] = 1
+        options.cardReader = self._card_reader
+        options.scriptReader = self._script_reader
+        options.logHandler = log_handler
+        options.enableUnsafeLibraries = 0
+
+        text = "".join(f"\\x{byte:02x}" for byte in source)
+        snippet = (
+            f'local f = load("{text}", "{name}", "t") '
+            'if f then Debug.Message((string.dump(f):gsub(".", '
+            'function(c) return string.format("%02x", c:byte()) end))) end'
+        ).encode("ascii")
+        handle = c_void_p()
+        if self.lib.OCG_CreateDuel(ctypes.byref(handle), ctypes.byref(options)) != 0 or not handle:
+            return None
+        try:
+            loaded = self.lib.OCG_LoadScript(handle, snippet, len(snippet), b"compile")
+        finally:
+            self.lib.OCG_DestroyDuel(handle)
+        if not loaded or len(output) != 1:
+            return None
+        try:
+            return bytes.fromhex(output[0].decode("ascii"))
+        except ValueError:
+            return None
+
     def _read_script(self, _payload, duel, name) -> int:
         try:
             script_name = name.decode("utf-8", errors="strict")
-            content = self._load_script_bytes(script_name)
+            content = self._compiled_script(script_name)
             if content is None:
                 return 0
             return self.lib.OCG_LoadScript(duel, content, len(content), name)
@@ -348,7 +403,7 @@ class Duel:
         if status != 0 or not self._handle:
             raise EngineError(f"OCG_CreateDuel failed with status {status}")
         for name in BOOT_SCRIPTS:
-            content = env._load_script_bytes(name)
+            content = env._compiled_script(name)
             if content is None or not env.lib.OCG_LoadScript(
                 self._handle, content, len(content), name.encode()
             ):
