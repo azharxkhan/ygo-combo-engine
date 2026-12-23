@@ -69,8 +69,10 @@ Words used below:
 3. **Scoring is only as good as your goal file.** Without one it just counts
    cards. The points per role are a first guess, checked only on the sample deck.
    A tagged card counts even if it cannot be used (e.g. Mechaba with no hand).
-4. **Zones are ignored.** The first free zone is always picked. That is wrong
-   for Link decks, where arrows matter.
+4. **Zones are only partly explored.** A monster placed before any Link is on
+   the field takes the first free zone, even if a later Link would want it
+   elsewhere. `--explore-zones` covers that but is slow. Spell/trap zones and
+   columns are never explored.
 5. **Not handled:** counter removal prompts, "declare a card name" prompts,
    End Phase effects, Forbidden/Limited list, Battle Phase.
 
@@ -116,10 +118,20 @@ Not done, if more speed is needed:
 - [ ] Check the points per role (`ROLE_POINTS` in `search.py`) on two real decks
   the owner knows well.
 
-### Milestone 6: zones and Links
+### Milestone 6: zones and Links (done, needs a real Link deck)
 
-- Explore zone choices only when the card being placed is a Link monster, or
-  when a Link monster on the field points at the zone.
+- [x] Zones are explored only when the card being placed is a Link monster, or
+  when a Link monster points at a free zone (`zones.py`). Then every linked zone
+  is tried, plus one that is not linked. `--explore-zones` tries all of them.
+- [x] The engine says which zones are linked (`Duel.linked_zones`), so there are
+  no arrow rules in this project.
+- [x] Zone picks are shown as steps, and boards with a Link show exact zones.
+- [x] Test: `decks/link_zones_test.ydk`. Crusadia Regulex only searches when a
+  monster lands in a zone it points to. The old search missed that.
+- Cost: the 12 random sample-deck hands gave the same best scores and took about
+  40% longer (46s to 64s), because Almiraj is a Link monster.
+- [ ] Try it on a real deck that climbs through several Link monsters. With two
+  or more Links around, exact zones count, so expect many more positions.
 
 ### Milestone 7: interruption
 

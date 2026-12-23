@@ -28,11 +28,12 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 
-from .decisions import Decision, parse_decision
+from .decisions import Decision
 from .engine import Environment
 from .goal import Goal
 from .goldfish import Scenario, new_duel
 from .search import BoardScorer, ComboSearch, Limits, Line, _step
+from .zones import read_decision
 
 MAX_POINTS_PER_LINE = 40
 MAX_FOLLOW_UP_PICKS = 8  # opponent choices after activating (targets etc.)
@@ -102,7 +103,7 @@ def find_interruptions(env: Environment, scenario: Scenario, responses: tuple[by
         for index, response in enumerate(responses):
             if duel.pending is None:
                 break
-            decision = parse_decision(duel.pending, db)
+            decision = read_decision(duel)
             if decision.player == 1 and _can_decline(decision):
                 for choice in decision.choices:
                     if choice.action in _DECLINE:
@@ -158,7 +159,7 @@ def _expand(env: Environment, scenario: Scenario, prefix: tuple[bytes, ...],
             if duel.pending is None:
                 out.append((said, answers))
                 continue
-            decision = parse_decision(duel.pending, env.db)
+            decision = read_decision(duel)
             if decision.player != 1 or any(c.action in _DECLINE for c in decision.choices):
                 out.append((said, answers))
                 continue
@@ -208,7 +209,8 @@ def analyse(
                 limits=Limits(max_nodes=recovery_limits.max_nodes, max_depth=recovery_limits.max_depth,
                               max_seconds=max(0.1, min(recovery_limits.max_seconds, left)),
                               include_sets=recovery_limits.include_sets,
-                              explore_chains=recovery_limits.explore_chains),
+                              explore_chains=recovery_limits.explore_chains,
+                              explore_zones=recovery_limits.explore_zones),
                 scorer=scorer, keep=1, stop_at_goal=scorer.goal.has_requirements, prefix=point.prefix,
             )
             found = search.run()

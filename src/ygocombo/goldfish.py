@@ -68,9 +68,11 @@ def new_duel(env: Environment, scenario: Scenario) -> Duel:
 
 
 def board_summary(duel: Duel, player: int = 0) -> dict[str, list[str]]:
-    """Card names per zone, for printing."""
+    """Card names per zone, for printing. Exact monster zones only if a Link is there."""
     db = duel.env.db
     summary: dict[str, list[str]] = {}
+    monsters = [db.get(card.code) for card in duel.cards_in(player, C.LOCATION_MZONE)]
+    show_zones = any(record and record.type & C.TYPE_LINK for record in monsters)
     for location in (
         C.LOCATION_MZONE,
         C.LOCATION_SZONE,
@@ -82,7 +84,10 @@ def board_summary(duel: Duel, player: int = 0) -> dict[str, list[str]]:
         for card in duel.cards_in(player, location):
             name = db.name(card.code)
             if location in (C.LOCATION_MZONE, C.LOCATION_SZONE):
-                name += f" [{C.POSITION_NAMES.get(card.position, 'unknown position')}]"
+                where = ""
+                if show_zones and location == C.LOCATION_MZONE:
+                    where = f", {C.MONSTER_ZONE_NAMES[card.sequence]}"
+                name += f" [{C.POSITION_NAMES.get(card.position, 'unknown position')}{where}]"
             names.append(name)
         summary[C.LOCATION_NAMES[location]] = names
     return summary

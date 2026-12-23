@@ -28,7 +28,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .decisions import UnsupportedDecision, parse_decision
+from .decisions import UnsupportedDecision
 from .engine import Environment, InvalidResponse
 from .goal import Goal
 from .goldfish import Scenario, board_summary, new_duel
@@ -36,6 +36,7 @@ from .search import (
     _FIRST_ONLY_KINDS, RESPONSES_PER_LINE_MAX, BoardScorer, ComboSearch, Limits, Line,
     SearchResult, _opponent_choice, _step,
 )
+from .zones import ZONE_STEP, read_decision
 
 MAX_LINE_STEPS = 300
 MAX_STEP_CHARS = 200
@@ -139,7 +140,7 @@ def check_line(env: Environment, scenario: Scenario, steps: list[str],
                 answers += 1
                 if answers > RESPONSES_PER_LINE_MAX:
                     return LineCheck(False, done, "the line runs too long (prompt loop?)", played=played, declined=declined)
-                decision = parse_decision(duel.pending, db)
+                decision = read_decision(duel)
                 if decision.player != 0:
                     choice = _opponent_choice(decision)
                 elif decision.kind in _FIRST_ONLY_KINDS:
@@ -150,6 +151,10 @@ def check_line(env: Environment, scenario: Scenario, steps: list[str],
                         choice = next((c for c in decision.choices if c.label == steps[done]), None)
                         if choice is not None:
                             done += 1
+                    if choice is None and decision.kind == "zone" and not (
+                        done < len(steps) and steps[done].startswith(ZONE_STEP)
+                    ):
+                        choice = decision.choices[0]  # no zone written: first legal one
                     if choice is None:
                         if done == len(steps) and decision.kind == "idle":
                             return LineCheck(True, done, board=board_summary(duel),

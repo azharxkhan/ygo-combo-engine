@@ -110,8 +110,9 @@ PYTHONPATH=src python3 -m ygocombo check --deck decks/invoked_sample.ydk \
 
 The answer is **POSSIBLE** (with the line as proof), **NOT POSSIBLE** (every
 line the search explores was tried) or **UNKNOWN** (the search hit its limit
-first). NOT POSSIBLE is within the search's rules: the first legal zone and
-battle position are used, cards are set only with `--include-sets`, quick
+first). NOT POSSIBLE is within the search's rules: the first legal
+battle position is used, monster zones are compared only when a Link monster is
+involved (or with `--explore-zones`), cards are set only with `--include-sets`, quick
 effects you can use at any time are chained to your own plays only with
 `--explore-chains` (much slower), and the opponent never responds. When it fails, it shows the best board it got and
 which wanted cards were missing.
@@ -231,7 +232,10 @@ Good places to find decks: tournament results on
   can have script bugs. Treat results as "the simulator allows this", not as
   a judge ruling.
 - No Forbidden/Limited list check yet.
-- Zone choice, battle position and card setting are simplified. See the plan.
+- Monster zones are explored only when a Link monster is being placed or points
+  at a free zone. A monster placed before the first Link takes the first free
+  zone. Add `--explore-zones` to try them all (much slower).
+- Battle position and card setting are simplified. See the plan.
 
 ## Third-party code
 

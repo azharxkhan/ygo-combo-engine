@@ -25,6 +25,12 @@ LOCATION_NAMES = {
     LOCATION_OVERLAY: "xyz material",
 }
 
+# Main Deck monsters use the first five. "Left" is from your side of the table.
+MONSTER_ZONE_NAMES = (
+    "main zone 1", "main zone 2", "main zone 3", "main zone 4", "main zone 5",
+    "left extra zone", "right extra zone",
+)
+
 # Card positions
 POS_FACEUP_ATTACK = 0x1
 POS_FACEDOWN_ATTACK = 0x2
@@ -93,6 +99,7 @@ MSG_CHAIN_SOLVING = 72
 MSG_CHAIN_SOLVED = 73
 MSG_CHAIN_END = 74
 MSG_RETRY = 1
+HINT_SELECTMSG = 3  # MSG_HINT kind: before a zone prompt its value is the card being placed
 MSG_HINT = 2
 MSG_WIN = 5
 MSG_SELECT_BATTLECMD = 10

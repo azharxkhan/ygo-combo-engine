@@ -25,10 +25,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import constants as C
-from .decisions import parse_decision
 from .engine import Environment, EngineError, Message
 from .goldfish import Scenario, board_summary, new_duel
 from .search import _step
+from .zones import read_decision
 
 BOARD_FORMAT = "ygocombo-board"
 BOARD_VERSION = 1
@@ -117,7 +117,7 @@ def trace_line(env: Environment, scenario: Scenario, responses: tuple[bytes, ...
         for response in responses:
             if duel.pending is None:
                 raise EngineError("the line could not be replayed (duel ended early)")
-            decision = parse_decision(duel.pending, db)
+            decision = read_decision(duel)
             choice = next((c for c in decision.choices if c.response == response), None)
             if choice is None:
                 raise EngineError("the line could not be replayed (an answer is no longer legal)")

@@ -18,7 +18,9 @@ Known shortcuts (see docs/BUILD_PLAN.md for the plan to remove them):
 
 * Quick effects you can use at any time are not chained to your own plays
   (see _skip_free_chains). Limits.explore_chains turns that back on.
-* Zone and battle position choices take the first legal option.
+* Battle position and spell/trap zone choices take the first legal option.
+  Monster zones are only explored when a Link monster is being placed or points
+  at a free zone (see zones.py). Limits.explore_zones tries them all.
 * Setting cards, changing positions and the Battle Phase are not explored
   unless asked for.
 * The opponent has no cards and always passes.
@@ -31,10 +33,11 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from . import constants as C
-from .decisions import Choice, Decision, UnsupportedDecision, parse_decision
+from .decisions import Choice, Decision, UnsupportedDecision
 from .engine import Duel, Environment, InvalidResponse
 from .goal import FIELD_ROLES, Goal, count_cards
 from .goldfish import Scenario, board_summary, new_duel
+from .zones import read_decision, zone_key
 
 # Hard ceilings so a bad input cannot make the search run forever.
 NODE_LIMIT_MAX = 200_000
@@ -54,6 +57,7 @@ _MOVE_PROMPTS = ("idle", "chain", "effect_yes_no")
 _IDLE_ORDER = {"activate": 0, "spsummon": 1, "summon": 2, "sset": 3, "mset": 4, "reposition": 5}
 _FIRST_ONLY_KINDS = {"place", "position", "sort", "rps"}
 _QUIET_KINDS = {"place", "position", "sort", "rps"}
+_QUIET_ACTIONS = ("pass", "no", "cancel", "finish", "zone_default")
 
 
 @dataclass(frozen=True)
@@ -63,6 +67,7 @@ class Limits:
     max_seconds: float = 60.0
     include_sets: bool = False  # also try setting monsters / spells / traps
     explore_chains: bool = False  # also chain any-time quick effects to your own plays
+    explore_zones: bool = False  # try every monster zone, even when no Link is involved
 
     def __post_init__(self) -> None:
         if not 1 <= self.max_nodes <= NODE_LIMIT_MAX:
@@ -274,7 +279,7 @@ class ComboSearch:
                 if len(responses) >= RESPONSES_PER_LINE_MAX:
                     result.dead_ends += 1  # runaway line, most likely a prompt loop
                     return
-                decision = parse_decision(duel.pending, self.env.db)
+                decision = read_decision(duel)
                 if decision.truncated:
                     result.truncated_decisions += 1
 
@@ -286,7 +291,7 @@ class ComboSearch:
 
                 if decision.kind == "idle":
                     result.nodes += 1
-                    fingerprint = _fingerprint(duel, decision)
+                    fingerprint = _fingerprint(duel, decision, self.limits.explore_zones)
                     self._record(duel, steps, responses, fingerprint[0], best)
                     if self.scorer.meets_goal(duel):
                         if not result.reached_goal:
@@ -380,6 +385,10 @@ class ComboSearch:
             return [c for c in choices if c.action in ("main_phase_2", "end_phase")][:1]
         if decision.kind in _FIRST_ONLY_KINDS:
             return choices[:1]
+        if decision.kind == "zone":
+            if self.limits.explore_zones:
+                return choices
+            return [c for c in choices if c.action != "zone_extra"]
         # Cancelling partway through an effect only rewinds to an earlier prompt,
         # which loops forever (e.g. pick fusion monster, cancel materials, pick
         # again). Not using the card at all is already tried at the idle prompt.
@@ -457,7 +466,7 @@ class ComboSearch:
                 for index, response in enumerate(responses):
                     if duel.pending is None:
                         return None
-                    decision = parse_decision(duel.pending, self.env.db)
+                    decision = read_decision(duel)
                     if index >= len(self.prefix) and decision.player == 0 and \
                             decision.kind not in _FIRST_ONLY_KINDS:
                         choice = next((c for c in decision.choices if c.response == response), None)
@@ -472,7 +481,6 @@ class ComboSearch:
 
     def _play(self, entries: list[tuple[str, str, str]]) -> Line | None:
         """Replay the prefix, then your picks by label. None if any pick is not legal."""
-        db = self.env.db
         responses = list(self.prefix)
         steps: list[str] = []
         wanted = iter(entries)
@@ -490,11 +498,22 @@ class ComboSearch:
                         return None
                     if len(responses) >= RESPONSES_PER_LINE_MAX:
                         return None
-                    decision = parse_decision(duel.pending, db)
+                    decision = read_decision(duel)
+                    if decision.kind != "zone":  # a zone pick that is no longer asked for
+                        while next_pick is not None and next_pick[0] == "zone":
+                            next_pick = next(wanted, None)
                     if decision.player != 0:
                         choice = _opponent_choice(decision)
                     elif decision.kind in _FIRST_ONLY_KINDS:
                         choice = decision.choices[0]
+                    elif decision.kind == "zone":
+                        choice = decision.choices[0]
+                        if next_pick is not None and next_pick[0] == "zone":
+                            # Same zone if it is still free, else the first legal one.
+                            choice = next((c for c in decision.choices if c.label == next_pick[1]),
+                                          choice)
+                            next_pick = next(wanted, None)
+                        steps.extend(_step(decision, choice))
                     elif next_pick is None:
                         if decision.kind != "idle":
                             return None
@@ -542,17 +561,18 @@ def _drop_identical(choices: list[Choice]) -> list[Choice]:
 
 def _step(decision: Decision, choice: Choice) -> tuple[str, ...]:
     """Text for the move list. Zone picks and "no" answers are left out."""
-    if decision.kind in _QUIET_KINDS or choice.action in ("pass", "no", "cancel", "finish"):
+    if decision.kind in _QUIET_KINDS or choice.action in _QUIET_ACTIONS:
         return ()
     return (choice.label,)
 
 
-def _fingerprint(duel: Duel, decision: Decision) -> tuple:
+def _fingerprint(duel: Duel, decision: Decision, explore_zones: bool = False) -> tuple:
     """Identity of a position: where every card is + which moves are open.
 
     The list of open moves stands in for hidden state such as "this effect was
     already used this turn". It is a heuristic (an educated shortcut), not a
-    proof that two positions are identical.
+    proof that two positions are identical. Monster zones only count when they
+    can matter (see zones.zone_key).
     """
     board = tuple(
         tuple(
@@ -571,4 +591,4 @@ def _fingerprint(duel: Duel, decision: Decision) -> tuple:
         )
     )
     moves = tuple(sorted(choice.label for choice in decision.choices))
-    return (board, duel.count(0, C.LOCATION_DECK), moves)
+    return (board, duel.count(0, C.LOCATION_DECK), moves, zone_key(duel, exact=explore_zones))

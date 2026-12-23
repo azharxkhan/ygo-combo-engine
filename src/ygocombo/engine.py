@@ -351,6 +351,8 @@ class Environment:
 
 # --------------------------------------------------------------------- Duel
 
+_LINKED_ZONES_SCRIPT = b'Debug.Message(string.format("%d", Duel.GetLinkedZone(0)))'
+
 
 @dataclass(frozen=True)
 class Message:
@@ -384,6 +386,7 @@ class Duel:
         self._handle = c_void_p()
         self.pending: Message | None = None
         self.ended = False
+        self.placing = 0  # before a zone prompt: code of the card being placed
 
         options = OCG_DuelOptions()
         # Spread the seed over the four 64-bit words; the engine rejects all-zero.
@@ -476,6 +479,9 @@ class Duel:
                 if message.type == C.MSG_RETRY:
                     raise InvalidResponse("engine rejected the last response")
                 out.append(message)
+                if message.type == C.MSG_HINT and len(message.data) >= 10 and \
+                        message.data[0] == C.HINT_SELECTMSG:
+                    (self.placing,) = struct.unpack_from("<Q", message.data, 2)
                 if message.type in C.DECISION_MESSAGES:
                     self.pending = message
             if status == C.DUEL_STATUS_END:
@@ -511,6 +517,23 @@ class Duel:
         if not pointer or length.value < 4:
             return []
         return _parse_location_query(ctypes.string_at(pointer, length.value))
+
+    def linked_zones(self) -> int:
+        """Your monster zones that a Link monster points to, one bit per zone.
+
+        Bits 0-4 are the main zones, 5-6 the extra ones. The API has no call for
+        this, so a one-line read-only script asks and answers through the log.
+        """
+        log = self.env.log
+        before = len(log)
+        loaded = self.env.lib.OCG_LoadScript(
+            self._handle, _LINKED_ZONES_SCRIPT, len(_LINKED_ZONES_SCRIPT), b"linked_zones"
+        )
+        answers = [text for _type, text in log[before:]]
+        del log[before:]
+        if not loaded or len(answers) != 1 or not answers[0].isdigit():
+            raise EngineError(f"could not read the linked zones: {answers[:1]}")
+        return int(answers[0]) & 0x7F
 
 
 def _split_messages(buffer: bytes) -> list[Message]:
