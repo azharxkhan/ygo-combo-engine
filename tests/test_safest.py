@@ -68,3 +68,56 @@ def test_not_proven_when_the_search_was_cut_short(env):
                   limits=Limits(max_nodes=20, max_seconds=60))
     assert not result.safest_proven
     assert result.reports  # what was found is still reported
+
+
+# ---- two hand traps in one turn
+
+ROTA, STRATOS, PROXY_DRAGON = 32807846, 40044918, 22862454
+VEILER = 97268402
+
+
+def _run_two(env, opponent, uses=2, **kwargs):
+    from ygocombo.deck import load_ydk
+    from ygocombo.goldfish import Scenario
+    from ygocombo.interrupt import analyse
+
+    deck = load_ydk(ROOT / "decks" / "two_traps_test.ydk")
+    return analyse(env, Scenario(deck, (ROTA, STRATOS), opponent_hand=opponent), (PROXY_DRAGON,),
+                   lines=1, uses=uses, total_seconds=120, **kwargs)
+
+
+def test_second_hand_trap_makes_it_worse(env):
+    """Ash stops one search and Veiler the other."""
+    one = _run_two(env, (ASH, VEILER), uses=1)
+    two = _run_two(env, (ASH, VEILER))
+    assert one.safest_proven and two.safest_proven
+    assert all(o.follow is None for o in one.reports[0].outcomes)
+    worst_two, worst_one, own = two.reports[0].worst_values()
+    assert [worst_one, own] == one.reports[0].worst_values()
+    assert worst_two < worst_one < own
+    # Values from a brute-force run over every line and every recovery.
+    assert two.reports[0].worst_key()[:6] == (False, False, True, 3.0, 4.0, 111.0)
+
+
+def test_second_card_is_never_the_first_one_again(env):
+    for report in _run_two(env, (ASH, VEILER)).reports:
+        for outcome in report.outcomes:
+            for second in outcome.follow.outcomes:
+                assert second.interruption.opponent[0] != outcome.interruption.opponent[0]
+                assert len(second.interruption.prefix) > len(outcome.interruption.prefix)
+
+
+def test_holding_back_around_a_second_card(env):
+    """After Ash, using Stratos would let Ghost Ogre destroy it, so do not use it."""
+    worst = _run_two(env, (GHOST_OGRE, ASH)).reports[0].worst
+    assert "Ash Blossom" in worst.interruption.opponent[0]
+    assert worst.follow.line.steps == ("Normal Summon Elemental HERO Stratos (from hand)",)
+    assert worst.follow.outcomes == [] and worst.value_after_second < worst.value
+
+
+def test_bad_uses_are_rejected(env):
+    for uses in (0, 3):
+        with pytest.raises(ValueError, match="uses"):
+            _run_two(env, (ASH, VEILER), uses=uses)
+    with pytest.raises(ValueError, match="at least 2"):
+        _run_two(env, (ASH,))

@@ -23,6 +23,7 @@ from .goal import MAX_WANTED, Goal, GoalError, read_goal_file
 from .goldfish import HAND_MAX, OPPONENT_HAND_MAX, Scenario, board_summary, new_duel
 from .interrupt import MAX_LINES as INTERRUPT_LINES_MAX
 from .interrupt import TOTAL_SECONDS_MAX as INTERRUPT_SECONDS_MAX
+from .interrupt import USES_MAX as INTERRUPT_USES_MAX
 from .interrupt import Outcome, analyse
 from .importer import check_deck_name, parse_text, read_deck, save_deck, to_ydke
 from .odds import (
@@ -318,6 +319,52 @@ def _outcome_text(outcome: Outcome, wanted: bool) -> str:
     return f"{verdict}{left}"
 
 
+def _second_card_text(outcome: Outcome, wanted: bool) -> str:
+    """What a second card adds to an interruption. Empty if it changes nothing."""
+    if outcome.follow is None or outcome.value_after_second >= outcome.value:
+        return ""
+    _has, score = outcome.value_after_second
+    if wanted and outcome.reached_goal:
+        return "; a second card then STOPS it"
+    return f"; {score:g} with a second card (instead of {outcome.score:g})"
+
+
+def _where(after_steps: int) -> str:
+    return f"after step {after_steps}" if after_steps else "right away"
+
+
+def _print_steps(steps: tuple[str, ...]) -> None:
+    for number, step in enumerate(steps, start=1):
+        print(f"    {number}. {step}")
+    if not steps:
+        print("    (nothing useful left to do)")
+
+
+def _print_worst_case(worst: Outcome, wanted: bool) -> None:
+    first = f"{' -> '.join(worst.interruption.opponent)} {_where(worst.interruption.after_steps)}"
+    if worst.follow is None:
+        print(f"  Worst case: {first}. Best play from there:")
+        _print_steps(worst.steps)
+        _print_board(worst.board, indent="    ")
+        return
+    follow, second = worst.follow, worst.follow.worst
+    print(f"  Worst case: {first}. Safest play from there, in case a second card comes:")
+    _print_steps(follow.line.steps)
+    _print_board(follow.line.board, indent="    ")
+    if second is None:
+        print("  A second card cannot be used against that play.")
+        if worst.value > worst.value_after_second:
+            print("  It holds back on purpose. If you think they have no second card, this ends better:")
+            _print_steps(worst.steps)
+            _print_board(worst.board, indent="    ")
+        return
+    print(f"  Then the second card at the worst time: {' -> '.join(second.interruption.opponent)} "
+          f"{_where(second.interruption.after_steps)} of that play: {_outcome_text(second, wanted)}. "
+          "Best play from there:")
+    _print_steps(second.steps)
+    _print_board(second.board, indent="    ")
+
+
 def cmd_interrupt(args) -> int:
     env, plain = _setup(args)
     goal = _goal(args, env.db)
@@ -337,9 +384,13 @@ def cmd_interrupt(args) -> int:
         if not 0 < args.total_seconds <= INTERRUPT_SECONDS_MAX:
             raise ValueError(f"--total-seconds must be above 0 and at most {INTERRUPT_SECONDS_MAX:g}")
         print(f"Opponent holds: {', '.join(db.name(c) for c in opponent)} "
-              "(they use one card, once). Searching...", flush=True)
+              f"({'they use one card, once' if args.uses == 1 else f'they use up to {args.uses} cards'}). "
+              "Searching...", flush=True)
+        if args.uses == 1 and len(opponent) > 1:
+            print("Each card is tried on its own. Add --uses 2 to test two in the same turn (slower).")
         result = analyse(env, scenario, goal, lines=args.lines, limits=limits,
-                         recovery_limits=recovery, total_seconds=args.total_seconds)
+                         recovery_limits=recovery, total_seconds=args.total_seconds,
+                         uses=args.uses)
     except ValueError as exc:
         raise InputError(str(exc)) from exc
 
@@ -372,17 +423,11 @@ def cmd_interrupt(args) -> int:
         for outcome in report.outcomes:
             point = outcome.interruption
             where = f"after step {point.after_steps}" if point.after_steps else "before your first move"
-            print(f"    - {where}: {' -> '.join(point.opponent)}: {_outcome_text(outcome, goal.has_requirements)}")
+            print(f"    - {where}: {' -> '.join(point.opponent)}: {_outcome_text(outcome, goal.has_requirements)}"
+                  f"{_second_card_text(outcome, goal.has_requirements)}")
         if report.points_capped:
             print("    (more points exist, only the first ones were checked)")
-        worst = report.worst
-        print(f"  Worst case: {' -> '.join(worst.interruption.opponent)} "
-              f"after step {worst.interruption.after_steps}. Best play from there:")
-        for number, step in enumerate(worst.steps, start=1):
-            print(f"    {number}. {step}")
-        if not worst.steps:
-            print("    (nothing useful left to do)")
-        _print_board(worst.board, indent="    ")
+        _print_worst_case(report.worst, goal.has_requirements)
     return 0
 
 
@@ -481,6 +526,8 @@ def build_parser() -> argparse.ArgumentParser:
     inter = sub.add_parser("interrupt", help="where hand traps stop a line, and how to play around them")
     common(inter)
     inter.add_argument("--opp", required=True, help="opponent's hand traps (same format as --hand)")
+    inter.add_argument("--uses", type=int, default=1,
+                       help=f"cards the opponent may use this turn, 1-{INTERRUPT_USES_MAX} (default 1; 2 is slower)")
     inter.add_argument("--want", default="", help="cards you want on the field (same format as --hand)")
     inter.add_argument("--goal", default="", help=GOAL_HELP)
     inter.add_argument("--lines", type=int, default=3, help="how many of the best lines to compare with the safest one (default 3)")

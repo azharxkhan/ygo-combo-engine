@@ -52,7 +52,7 @@ Words used below:
 - [x] Milestone 2: depth-first search over turn 1 with node, depth and time
       caps. Finds Aleister -> Invocation -> Invoked Mechaba -> recycle
       Invocation on the sample deck.
-- [x] Milestone 7 for one card used once (`interrupt`) and Milestone 8 (`odds`).
+- [x] Milestone 7 for up to two hand traps (`interrupt`) and Milestone 8 (`odds`).
 - [x] Deck importer, combo board page, `check` command, and clean-up of
       pointless moves in found lines.
 - [x] Strict input checks: deck files, card names and codes, search limits,
@@ -132,7 +132,7 @@ Not done, if more speed is needed:
 - [ ] Try it on a real deck that climbs through several Link monsters. With two
   or more Links around, exact zones count, so expect many more positions.
 
-### Milestone 7: interruption (done for one card, used once)
+### Milestone 7: interruption (done for up to two cards)
 
 - [x] `interrupt` tries every point where the engine lets the opponent use a
   card, and searches your best recovery from there.
@@ -144,7 +144,12 @@ Not done, if more speed is needed:
   hands with Ash Blossom and Effect Veiler: same answer every time.
 - [x] A wanted board comes before points. Pure worst case would say "do nothing"
   whenever a hand trap stops the board anyway.
-- [ ] Two hand traps in one turn (e.g. Ash Blossom, then Effect Veiler).
+- [x] Two hand traps in one turn (`--uses 2`). After the first one, your play is
+  its own safest-line search. Shortcut: if your best recovery loses nothing to a
+  second card at any point, it is already the safest, so no full search is run.
+  Checked against brute force on short hands (`decks/two_traps_test.ydk` has
+  hands where the second card matters). Three cards would work the same way but
+  cost far more, so `USES_MAX` is 2.
 - [ ] Nibiru needs 5 summons. The sample deck has too short a combo to test it.
 - On the sample deck the best board is usually also the safest line. Expect more
   difference on decks with several starters.

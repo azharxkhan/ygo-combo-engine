@@ -182,7 +182,15 @@ than two Mechabas.
 
 The engine decides what is legal: Ash Blossom only shows up when a search or
 special summon is activated, for example. The opponent uses one card, once,
-then passes. `--lines`, `--recovery-nodes`, `--recovery-seconds` and
+then passes.
+
+Add `--uses 2` to let them use two cards in the same turn. After the first one,
+your recovery is searched again for the safest way through the second. That can
+mean holding back: if a play would only lose you more, the output says so and
+also shows what you could do if you think they have nothing left. It is slower,
+so use a small `--lines`.
+
+`--lines`, `--recovery-nodes`, `--recovery-seconds` and
 `--total-seconds` (default 15 minutes) cap the work.
 
 ## Hand odds
