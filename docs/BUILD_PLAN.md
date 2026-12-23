@@ -150,7 +150,10 @@ Not done, if more speed is needed:
   Checked against brute force on short hands (`decks/two_traps_test.ydk` has
   hands where the second card matters). Three cards would work the same way but
   cost far more, so `USES_MAX` is 2.
-- [ ] Nibiru needs 5 summons. The sample deck has too short a combo to test it.
+- [x] Nibiru (`decks/nibiru_test.ydk`, a hand that makes up to 6 summons). It is
+  only offered from the 5th summon. The safest line stops at 4 summons unless
+  the board you want needs more. Same answer as brute force on 12 small hands,
+  each with and without a wanted board. Still untested on a real long combo.
 - On the sample deck the best board is usually also the safest line. Expect more
   difference on decks with several starters.
 

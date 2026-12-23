@@ -121,3 +121,55 @@ def test_bad_uses_are_rejected(env):
             _run_two(env, (ASH, VEILER), uses=uses)
     with pytest.raises(ValueError, match="at least 2"):
         _run_two(env, (ASH,))
+
+
+# ---- Nibiru, the Primal Being: only usable once you have summoned 5 monsters
+
+NIBIRU, THRASHER, GOBLINDBERGH, KAGETOKAGE, SPARKMAN = 27204311, 65367484, 25259669, 94656263, 20721928
+PEARL = 71594310
+TOKEN = "Primal Being Token"
+
+
+def _run_nibiru(env, wanted=(), lines=2):
+    """This hand can make up to 6 summons: 4 monsters, then Pearl and Proxy Dragon."""
+    from ygocombo.deck import load_ydk
+    from ygocombo.goldfish import Scenario
+    from ygocombo.interrupt import analyse
+
+    hand = (THRASHER, GOBLINDBERGH, KAGETOKAGE, SPARKMAN)
+    scenario = Scenario(load_ydk(ROOT / "decks" / "nibiru_test.ydk"), hand, opponent_hand=(NIBIRU,))
+    result = analyse(env, scenario, wanted, lines=lines, total_seconds=120)
+    assert result.safest_proven
+    return result.reports
+
+
+def _monsters(board):
+    return [name.split(" [")[0] for name in board["monster zone"]]
+
+
+def test_nibiru_is_offered_from_the_fifth_summon_and_clears_the_board(env):
+    report = _run_nibiru(env, (PEARL, PROXY_DRAGON), lines=1)[0]
+    assert report.line.meets_goal  # it needs 6 summons, so Nibiru cannot be avoided
+    steps = report.line.steps
+    fifth = next(i for i, s in enumerate(steps) if s.startswith("Special Summon Gem-Knight Pearl"))
+    sixth = next(i for i, s in enumerate(steps) if s.startswith("Special Summon Proxy Dragon"))
+    first, second = report.outcomes
+    # Four monsters are out before Pearl, and Nibiru is not offered for any of them.
+    assert fifth < first.interruption.after_steps <= sixth < second.interruption.after_steps
+    for outcome in report.outcomes:
+        assert "Nibiru" in outcome.interruption.opponent[0]
+        assert not outcome.reached_goal
+        assert _monsters(outcome.board) == [TOKEN]
+
+
+def test_safest_line_stops_at_four_summons(env):
+    """The biggest board loses everything to Nibiru. A smaller one never lets it be used."""
+    safest, biggest = _run_nibiru(env)[:2]
+    assert safest.outcomes == [] and safest.line.score == 14.0
+    assert biggest.line.score == 20.0 and biggest.worst.score == 3.0
+    assert sorted(_monsters(biggest.line.board)) == ["Gem-Knight Pearl", "Proxy Dragon"]
+
+
+def test_wanted_board_is_made_under_five_summons(env):
+    safest = _run_nibiru(env, (PROXY_DRAGON,), lines=1)[0]
+    assert safest.line.meets_goal and safest.outcomes == []
