@@ -183,6 +183,7 @@ class _Branch:
     responses: tuple[bytes, ...]
     steps: tuple[str, ...]
     depth: int
+    origin: tuple | None = None  # main phase position this branch left from
 
 
 class ComboSearch:
@@ -197,6 +198,7 @@ class ComboSearch:
         stop_at_goal: bool = False,
         prefix: tuple[bytes, ...] = (),
         simplify: bool = True,
+        map_positions: bool = False,
     ):
         if not 1 <= keep <= 100:
             raise ValueError("keep must be 1-100")
@@ -215,6 +217,12 @@ class ComboSearch:
         self.simplify_lines = simplify  # drop moves that do not help (see simplify)
         self._free_effects: set = set()  # quick effects the engine showed are usable any time
         self._opponent_in_chain = False  # the open chain has an opponent's card in it
+        self._summons = 0  # Normal and Special Summons so far in the line being played
+        # With map_positions: every main phase position with its (meets goal, score),
+        # and which positions lead to which. Used by interrupt.find_safest.
+        self.map_positions = map_positions
+        self.values: dict[tuple, tuple[bool, float]] = {}
+        self.links: set[tuple[tuple, tuple]] = set()
 
     # ---- public
 
@@ -262,7 +270,8 @@ class ComboSearch:
         steps = list(branch.steps)
         depth = branch.depth
         turns_seen = 0
-        self._opponent_in_chain = False
+        origin = branch.origin
+        self._start_line()
         duel = new_duel(self.env, self.scenario)
         try:
             for response in responses:
@@ -293,6 +302,13 @@ class ComboSearch:
                     result.nodes += 1
                     fingerprint = _fingerprint(duel, decision, self.limits.explore_zones)
                     self._record(duel, steps, responses, fingerprint[0], best)
+                    if self.map_positions:
+                        if fingerprint not in self.values:
+                            self.values[fingerprint] = (self.scorer.meets_goal(duel),
+                                                        self.scorer.score(duel))
+                        if origin is not None:
+                            self.links.add((origin, fingerprint))
+                        origin = fingerprint
                     if self.scorer.meets_goal(duel):
                         if not result.reached_goal:
                             result.reached_goal = True
@@ -329,6 +345,7 @@ class ComboSearch:
                                 tuple(responses) + (option.response,),
                                 tuple(steps) + _step(decision, option),
                                 depth + 1,
+                                origin,
                             )
                         )
                 responses.append(first.response)
@@ -343,12 +360,19 @@ class ComboSearch:
         finally:
             duel.close()
 
+    def _start_line(self) -> None:
+        """Forget what _advance tracked about the previous line."""
+        self._opponent_in_chain = False
+        self._summons = 0
+
     def _advance(self, duel: Duel) -> int:
         """Run the engine; return how many new turns started."""
         turns = 0
         for message in duel.advance():
             if message.type == C.MSG_NEW_TURN:
                 turns += 1
+            elif message.type in (C.MSG_SUMMONING, C.MSG_SPSUMMONING):
+                self._summons += 1
             elif message.type == C.MSG_CHAINING and message.data[_CHAINING_PLAYER_OFFSET] != 0:
                 self._opponent_in_chain = True
             elif message.type == C.MSG_CHAIN_END:

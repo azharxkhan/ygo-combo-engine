@@ -334,10 +334,17 @@ def cmd_interrupt(args) -> int:
         print("The first search was cut short, so other lines may exist. Raise --max-nodes / --max-seconds.")
     if result.stopped_by != "finished":
         print("Stopped early: --total-seconds ran out, so some points were not checked.")
+    if result.safest_proven:
+        print("Line #1 is the safest: no line this search can play holds up better in its worst case.")
+    else:
+        print("Line #1 is the safest one found, but a limit was hit before every line was compared. "
+              "Raise --max-nodes / --recovery-nodes / --total-seconds to be sure.")
     for rank, report in enumerate(result.reports, start=1):
         line = report.line
         monsters = [n.split(" [")[0] for n in line.board.get("monster zone", [])]
-        title = "safest line" if rank == 1 else f"line {rank}"
+        title = f"line {rank}"
+        if rank == 1:
+            title = "safest line" if result.safest_proven else "safest line found"
         print(f"\n#{rank} ({title}): {', '.join(monsters) or 'no monsters'} if nobody interrupts "
               f"(score {line.score:g}, {len(line.steps)} steps)")
         for number, step in enumerate(line.steps, start=1):
@@ -457,7 +464,7 @@ def build_parser() -> argparse.ArgumentParser:
     inter.add_argument("--opp", required=True, help="opponent's hand traps (same format as --hand)")
     inter.add_argument("--want", default="", help="cards you want on the field (same format as --hand)")
     inter.add_argument("--goal", default="", help=GOAL_HELP)
-    inter.add_argument("--lines", type=int, default=3, help="how many of the best lines to test (default 3)")
+    inter.add_argument("--lines", type=int, default=3, help="how many of the best lines to compare with the safest one (default 3)")
     inter.add_argument("--max-nodes", type=int, default=2000)
     inter.add_argument("--max-depth", type=int, default=40)
     inter.add_argument("--max-seconds", type=float, default=60.0)

@@ -170,8 +170,15 @@ combo search runs again to find your best play from that position. You get:
 - every point where each line can be interrupted, and whether you still make
   the board after it,
 - the worst case for each line, with the best way to play on from there,
-- the lines ranked so the one that holds up best against those hand traps
-  comes first.
+- the safest line first. This is a search of its own: it also finds lines with a
+  smaller board that lose less when interrupted. The output says whether every
+  line was compared or a limit was hit first.
+
+"Safest" means, in this order: you keep the wanted board in the worst case; if
+that is impossible, you at least make it when nobody interrupts; then the best
+worst-case score. Use `--goal` here. Without it only plain card counting is
+compared, and that can call one Invoked Mechaba plus a small Link monster safer
+than two Mechabas.
 
 The engine decides what is legal: Ash Blossom only shows up when a search or
 special summon is activated, for example. The opponent uses one card, once,

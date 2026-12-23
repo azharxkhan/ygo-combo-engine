@@ -133,12 +133,22 @@ Not done, if more speed is needed:
 - [ ] Try it on a real deck that climbs through several Link monsters. With two
   or more Links around, exact zones count, so expect many more positions.
 
-### Milestone 7: interruption
+### Milestone 7: interruption (done for one card, used once)
 
-- Give the opponent one named hand trap (Ash Blossom, Nibiru, Effect Veiler)
-  and find the line that still ends on the best board if it is used at the
-  worst moment. This needs the opponent to make choices, so `_opponent_choice`
-  becomes a second search.
+- [x] `interrupt` tries every point where the engine lets the opponent use a
+  card, and searches your best recovery from there.
+- [x] `find_safest` finds the line with the best worst case over all lines, not
+  just the few with the best board. It uses the first search to know the best
+  board each position can lead to, visits the most promising positions first,
+  and stops when nothing left can win. It says when a limit stopped it early.
+- [x] Checked against brute force (every line, no shortcuts) on short random
+  hands with Ash Blossom and Effect Veiler: same answer every time.
+- [x] A wanted board comes before points. Pure worst case would say "do nothing"
+  whenever a hand trap stops the board anyway.
+- [ ] Two hand traps in one turn (e.g. Ash Blossom, then Effect Veiler).
+- [ ] Nibiru needs 5 summons. The sample deck has too short a combo to test it.
+- On the sample deck the best board is usually also the safest line. Expect more
+  difference on decks with several starters.
 
 ### Milestone 8: opening hand statistics
 
